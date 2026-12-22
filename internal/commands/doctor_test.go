@@ -53,3 +53,47 @@ func TestRunLintToolFindingsIsWarn(t *testing.T) {
 		t.Errorf("expected WARN for dirty statix, got %v", got)
 	}
 }
+
+// prague is the only host: doctor checks its spec, hardware and profile
+// (formerly it checked the hosts/hosts.nix multi-host registry, which no
+// longer exists).
+func TestPragueHostChecks(t *testing.T) {
+	write := func(root, rel string) {
+		t.Helper()
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("{ ... }: { }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	statuses := func(items []terminal.CheckItem) map[string]terminal.CheckStatus {
+		out := map[string]terminal.CheckStatus{}
+		for _, it := range items {
+			out[it.Label] = it.Status
+		}
+		return out
+	}
+
+	complete := t.TempDir()
+	for _, rel := range []string{"hosts/prague.nix", "hosts/prague/hardware-configuration.nix", "hosts/prague/profile.nix"} {
+		write(complete, rel)
+	}
+	got := statuses(pragueHostChecks(complete))
+	if len(got) != 3 {
+		t.Fatalf("expected 3 checks, got %v", got)
+	}
+	for label, st := range got {
+		if st != terminal.StatusPass {
+			t.Errorf("%s: expected PASS, got %v", label, st)
+		}
+	}
+
+	noHardware := t.TempDir()
+	write(noHardware, "hosts/prague.nix")
+	write(noHardware, "hosts/prague/profile.nix")
+	if st := statuses(pragueHostChecks(noHardware))["hosts/prague/hardware-configuration.nix missing"]; st != terminal.StatusFail {
+		t.Errorf("missing hardware config: expected FAIL, got %v", st)
+	}
+}

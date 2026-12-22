@@ -642,9 +642,10 @@ Minimum conceptual matrix:
 | Host          | Hardware | Profiles | Capabilities | Services | Build  | Runtime |
 | ------------- | -------- | -------- | ------------ | -------- | ------ | ------- |
 | `prague`      | verify   | verify   | verify       | verify   | verify | verify  |
-| `tuscany`     | verify   | verify   | verify       | verify   | verify | verify  |
-| `testvm`      | verify   | verify   | verify       | verify   | verify | verify  |
-| `oracle-edge` | verify   | verify   | verify       | verify   | verify | verify  |
+
+Prague is the only supported host (`tuscany` and `testvm` were retired;
+`oracle-edge` is not part of the active flake). The `prague-only` flake check
+enforces a single `nixosConfigurations` output.
 
 Only list hosts that actually exist in the current repository.
 

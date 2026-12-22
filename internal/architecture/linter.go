@@ -93,6 +93,7 @@ func (l *Linter) Run() *Result {
 		{"declared_dependencies", l.checkUndeclaredDependencies},
 		{"internal_api_boundaries", l.checkInternalAPIBoundaries},
 		{"service_state_ownership", l.checkServiceStateOwnership},
+		{"declared_paths", l.checkDeclaredPaths},
 	}
 
 	result.Summary.ChecksRun = len(checks)

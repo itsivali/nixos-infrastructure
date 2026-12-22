@@ -116,16 +116,14 @@ domains:
     paths:
       - theme/
     public:
-      - theme/gruvbox/default.nix
+      - theme/mokka/default.nix
+      - theme/mokka/colors.nix
+      - theme/mokka/plymouth.nix
     internal:
-      - theme/gruvbox/colors.nix
-      - theme/gruvbox/cursor.nix
-      - theme/gruvbox/fonts.nix
-      - theme/gruvbox/gtk.nix
-      - theme/gruvbox/icons.nix
-      - theme/gruvbox/plymouth.nix
-      - theme/gruvbox/qt.nix
-      - theme/gruvbox/terminal.nix
+      - theme/mokka/gtk.nix
+      - theme/mokka/kde-colorscheme.nix
+      - theme/mokka/konsole-colorscheme.nix
+      - theme/mokka/terminal.nix
     allowed_dependencies: []
     forbidden_dependencies: ["*"]
 
@@ -139,8 +137,6 @@ domains:
       - packages/desktop/default.nix
       - packages/user/default.nix
     internal:
-      - packages/gnome-shell-gruvbox-theme/default.nix
-      - packages/panel-collapse/default.nix
     allowed_dependencies:
       - shared.theme
     forbidden_dependencies: ["*"]
@@ -209,7 +205,6 @@ domains:
       - home/git/
       - home/editors/
       - home/environment/
-      - home/terminal/
       - home/identity/
       - home/fonts.nix
       - home/theming.nix
@@ -240,7 +235,6 @@ domains:
       - developer/aliases.nix
       - developer/shell.nix
       - developer/openhands.nix
-      - developer/freebuff.nix
       - developer/languages.nix
     allowed_dependencies:
       - core.*
@@ -406,16 +400,10 @@ domains:
     level: 4
     paths:
       - hosts/
-      - lib/host-templates/
     public:
-      - hosts/hosts.nix
       - hosts/prague.nix
-      - hosts/tuscany.nix
-      - hosts/testvm.nix
-      - lib/host-templates/laptop.nix
+      - hosts/prague/profile.nix
     internal:
-      - hosts/default.nix
-      - hosts/hardware-configuration.nix
       - hosts/prague/hardware-configuration.nix
     allowed_dependencies: ["*"]
     forbidden_dependencies: []

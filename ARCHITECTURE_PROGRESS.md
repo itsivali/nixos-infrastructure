@@ -1097,3 +1097,35 @@ Continuous re-audit           ████████████████�
 
 > **The repository has moved from documented architecture to machine-readable, tested, and CI-enforced architecture. The remaining work is controlled migration and consolidation, not architectural discovery.**
 
+
+---
+
+# 25. 2026-12-22 — Prague-only host composition (issue #90)
+
+**State:** IMPLEMENTED + VERIFIED locally (see the MR for CI). Not DEPLOYED.
+
+- `nixosConfigurations.prague` is the only NixOS output, defined explicitly
+  in `flake.nix` from `hosts/prague.nix` (spec),
+  `hosts/prague/hardware-configuration.nix` and `hosts/prague/profile.nix`
+  (formerly `lib/host-templates/laptop.nix`).
+- Retired: `hosts/tuscany.nix`, `hosts/testvm.nix`, the `hosts/hosts.nix`
+  registry, the `hosts/default.nix` template and the generic
+  `hosts/hardware-configuration.nix` fallback, which gave any host without
+  its own file Prague's disk UUIDs.
+- `configuration.nix` lists domain modules explicitly; root-level
+  `builtins.readDir` discovery is gone. Per-domain `lib/auto-imports.nix`
+  is unchanged.
+- New enforcement: the `prague-only` flake check (single output, no retired
+  spec, no fallback, no root discovery) and the `declared_paths` architecture
+  check (every module path in `domains.yaml` and every dependency source in
+  `dependencies.yaml` must exist). The new check found and this change
+  removed 16 stale manifest entries (`theme/gruvbox/*`,
+  `packages/gnome-shell-gruvbox-theme`, `packages/panel-collapse`,
+  `developer/freebuff.nix`, `home/terminal/`, three relocated scripts).
+- `bootloader-mode` keeps its EFI coverage without tuscany by evaluating
+  prague with `ivali.boot.loader.mode = "efi"` via `extendModules`.
+- Evidence the refactor is behaviour-neutral: with the Go edits set aside,
+  the new toplevel differs from the running system only through the Go
+  source hash (`lib/go-src.nix` keeps directories, and
+  `lib/host-templates/` was removed); unit files are identical modulo store
+  hashes (nix-diff).

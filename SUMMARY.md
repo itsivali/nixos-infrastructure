@@ -416,10 +416,9 @@ Current and planned host concepts include:
 
 | Host          | Role                                          |
 | ------------- | --------------------------------------------- |
-| `prague`      | Primary NixOS laptop                          |
-| `tuscany`     | Additional host/environment                   |
-| `testvm`      | Test environment                              |
-| `oracle-edge` | Planned lightweight ARM64 infrastructure node |
+| `prague`      | The only supported NixOS host                 |
+
+Tuscany and TestVM were retired; `oracle-edge` is not part of the active flake.
 
 Host-specific configuration belongs at the host boundary.
 

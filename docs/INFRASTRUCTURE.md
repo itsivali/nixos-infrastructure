@@ -121,12 +121,11 @@ The system therefore aims to avoid:
                     │ Evaluation      │
                     └────────┬────────┘
                              │
-             ┌───────────────┼────────────────┐
-             │               │                │
-             ▼               ▼                ▼
-          Prague          Tuscany          Test VM
-          x86_64          x86_64           x86_64
-             │
+                             │
+                             ▼
+                          Prague
+                          x86_64
+                             │
              │
        ┌─────┴──────────────────────────────────┐
        │                                        │
@@ -359,12 +358,8 @@ This dual role requires particularly strong isolation between:
 
 ## 4.2 Other Hosts
 
-The repository also supports additional hosts such as:
-
-* `tuscany`
-* `testvm`
-
-The authoritative host list must always be derived from the current repository rather than copied from historical documentation.
+There are none. Tuscany and TestVM were retired; the flake exposes only
+`nixosConfigurations.prague`, and the `prague-only` flake check enforces it.
 
 ---
 

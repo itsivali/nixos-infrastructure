@@ -29,7 +29,7 @@ for higher priority. Or remove the duplicate definition.
 **Cause:** Relative path resolves incorrectly.
 
 **Fix:** Paths are relative to the file location. Use `../../` to go up
-two levels from `lib/host-templates/` to reach repo root.
+two levels from `hosts/prague/` to reach repo root.
 
 ## Build Errors
 

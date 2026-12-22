@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -489,6 +490,90 @@ func (l *Linter) checkServiceStateOwnership() []Violation {
 			Source:   entry.Source,
 			Target:   entry.Target,
 		})
+	}
+
+	return violations
+}
+
+// ─── Check 8: Declared Paths ───────────────────────────────────────────────
+
+// checkDeclaredPaths verifies that every module path the manifests declare
+// exists. A stale entry claims ownership of nothing, so the boundary checks
+// above silently skip it. Dependency targets are domain-qualified
+// (shared.secrets/tailscale.yaml) and absolute paths are runtime state, so
+// only repository-relative sources are checked.
+func (l *Linter) checkDeclaredPaths() []Violation {
+	var violations []Violation
+
+	missing := func(rel string) bool {
+		_, err := os.Stat(filepath.Join(l.RepoRoot, rel))
+		return os.IsNotExist(err)
+	}
+
+	names := make([]string, 0, len(l.Domains.Domains))
+	for name := range l.Domains.Domains {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		d := l.Domains.Domains[name]
+		for _, group := range [][]string{d.Paths, d.Public, d.Internal} {
+			for _, rel := range group {
+				if missing(rel) {
+					violations = append(violations, Violation{
+						Check:    "declared_paths",
+						Severity: SeverityViolation,
+						Message:  fmt.Sprintf("domain %s declares %s, which does not exist", name, rel),
+						Source:   name,
+						File:     "architecture/domains.yaml",
+					})
+				}
+			}
+		}
+	}
+
+	depsPath := filepath.Join(l.RepoRoot, "architecture", "dependencies.yaml")
+	deps, err := l.loadDependencies(depsPath)
+	if err != nil {
+		return violations
+	}
+
+	var sources []string
+	for _, e := range deps.NixImports {
+		sources = append(sources, e.Source)
+	}
+	for _, e := range deps.ScriptReferences {
+		sources = append(sources, e.Source)
+	}
+	for _, e := range deps.SOPSReferences {
+		sources = append(sources, e.Source)
+	}
+	for _, e := range deps.OptionNamespaceReads {
+		sources = append(sources, e.Source)
+	}
+	for _, e := range deps.FilesystemAccess {
+		sources = append(sources, e.Source)
+	}
+	for _, e := range deps.CrossServiceState {
+		sources = append(sources, e.Source)
+	}
+
+	seen := map[string]bool{}
+	for _, src := range sources {
+		if seen[src] || !strings.Contains(src, "/") || filepath.IsAbs(src) {
+			continue
+		}
+		seen[src] = true
+		if missing(src) {
+			violations = append(violations, Violation{
+				Check:    "declared_paths",
+				Severity: SeverityViolation,
+				Message:  fmt.Sprintf("dependencies.yaml names source %s, which does not exist", src),
+				Source:   src,
+				File:     "architecture/dependencies.yaml",
+			})
+		}
 	}
 
 	return violations

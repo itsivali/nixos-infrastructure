@@ -525,7 +525,7 @@ The resulting live configuration was then verified.
 | `scripts/rollback.sh`                      | Rollback hysteresis                                         |
 | `scripts/audio-diagnostic.sh`              | Audio/microphone diagnostics                                |
 | `secrets/web-ui.yaml`                      | Encrypted web UI secret                                     |
-| `lib/host-templates/laptop.nix`            | Dormant cache configuration                                 |
+| `hosts/prague/profile.nix` (then `lib/host-templates/laptop.nix`) | Dormant cache configuration |
 | `scripts/cache-stats.sh`                   | Removed obsolete server assumptions                         |
 | `DOCS.md`                                  | Updated cache documentation                                 |
 

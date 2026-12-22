@@ -4,7 +4,7 @@
 
 | Domain | Location | Key Files |
 |--------|----------|-----------|
-| **automation** | `automation/` | options.nix, channel-bump.nix, common.nix, gitops-reconciler.nix |
+| **automation** | `automation/` | options.nix, channel-bump.nix, common.nix, gitlab-token-rotate.nix, gitops-reconciler.nix |
 | **boot** | `boot/` | kernel.nix, loader.nix, plymouth.nix, resilience.nix, sysctl.nix, ... |
 | **cache** | `cache/` |  |
 | **caching** | `caching/` |  |
@@ -16,18 +16,18 @@
 | **flake.nix** | `flake.nix/` | flake.nix |
 | **hardware** | `hardware/` | usb-power.nix |
 | **home** | `home/` | boost.nix, onedrive.nix, neovim.nix, zed.nix, ai-cleanup.nix, ... |
-| **hosts** | `hosts/` | hardware-configuration.nix, hosts.nix, prague.nix, testvm.nix, tuscany.nix |
+| **hosts** | `hosts/` | prague.nix |
 | **i18n** | `i18n/` | locale.nix |
 | **lib** | `lib/` | auto-imports.nix, go-src.nix, hardware-detection.nix |
 | **networking** | `networking/` | networkmanager.nix, tailscale-serve.nix, time.nix |
 | **observability** | `observability/` | options.nix, alerting.nix, alertmanager.nix, alloy.nix, dashboards.nix, ... |
 | **recovery** | `recovery/` | backup.nix, deployment-health.nix, rollback.nix |
 | **security** | `security/` | apparmor.nix, audit.nix, fail2ban.nix, firewall.nix, hardening.nix, ... |
-| **services** | `services/` | config.nix, options.nix, config.nix, options.nix, config.nix, ... |
+| **services** | `services/` | config.nix, config.nix, options.nix, config.nix, options.nix, ... |
 | **ssh** | `ssh/` | options.nix, client.nix, daemon.nix |
 | **storage** | `storage/` | btrfs.nix, tmpfs.nix |
 | **system** | `system/` | nix.nix, state.nix, users.nix |
-| **tests** | `tests/` | automation-smoke.nix, bitwarden-smoke.nix, home-manager-smoke.nix, laptop-smoke.nix, observability-smoke.nix, ... |
+| **tests** | `tests/` | automation-smoke.nix, bitwarden-smoke.nix, gitlab-token-rotate-smoke.nix, home-manager-smoke.nix, laptop-smoke.nix, ... |
 | **virtualization** | `virtualization/` | docker.nix |
 
 ## Home Manager Modules
@@ -56,14 +56,16 @@
 | packages | `home/git/packages.nix` | packages |
 | default | `home/gnome/default.nix` | default |
 | applications | `home/gnome/applications.nix` | applications |
-| dconf | `home/gnome/dconf.nix` | dconf |
+| desktop | `home/gnome/desktop.nix` | desktop |
 | extensions | `home/gnome/extensions.nix` | extensions |
+| keyboard | `home/gnome/keyboard.nix` | keyboard |
 | remote-desktop | `home/gnome/remote-desktop.nix` | remote-desktop |
+| webapps | `home/gnome/webapps.nix` | webapps |
 | default | `home/identity/default.nix` | default |
-| default | `home/launcher/default.nix` | default |
 | default | `home/services/default.nix` | default |
 | auto-format | `home/services/auto-format.nix` | auto-format |
 | default | `home/shell/default.nix` | default |
+| tmux | `home/shell/tmux.nix` | tmux |
 | default | `home/shell/aliases/default.nix` | default |
 | development | `home/shell/aliases/development.nix` | development |
 | git | `home/shell/aliases/git.nix` | git |
@@ -94,5 +96,3 @@
 | eza | `home/shell/tools/eza.nix` | eza |
 | fastfetch | `home/shell/tools/fastfetch.nix` | fastfetch |
 | packages | `home/shell/tools/packages.nix` | packages |
-| default | `home/webapps/default.nix` | default |
-| edge-pwa | `home/webapps/edge-pwa.nix` | edge-pwa |

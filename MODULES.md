@@ -1073,13 +1073,13 @@ For example:
 
 ```text
 hosts/
-├── prague/
-│   └── default.nix
-├── tuscany/
-│   └── default.nix
-└── testvm/
-    └── default.nix
+├── prague.nix                      # identity (the host spec)
+└── prague/
+    ├── hardware-configuration.nix  # physical machine
+    └── profile.nix                 # capabilities
 ```
+
+Prague is the only host; there is no host registry or template.
 
 A generic domain should not silently become:
 

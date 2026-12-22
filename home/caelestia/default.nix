@@ -156,7 +156,17 @@ in
   # caelestia-shell, or `caelestia-shell log`.
   systemd.user.services.caelestia-shell = lib.recursiveUpdate
     (graphicalService "Caelestia desktop shell (Quickshell)" "${caelestiaShell}/bin/caelestia-shell")
-    { Service.Slice = "session.slice"; };
+    {
+      Service = {
+        Slice = "session.slice";
+        # Explicit so the Updates page finds `ivali` (system profile) and
+        # sudo (setuid wrapper) regardless of what UWSM exports. The qs
+        # wrapper prepends its own runtime dependencies to this.
+        Environment = [
+          "PATH=/run/wrappers/bin:${config.home.profileDirectory}/bin:/run/current-system/sw/bin"
+        ];
+      };
+    };
 
   # The only polkit authentication agent.
   systemd.user.services.hyprpolkitagent = graphicalService

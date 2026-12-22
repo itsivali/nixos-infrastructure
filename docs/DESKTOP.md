@@ -118,6 +118,25 @@ file raises a Hyprland notification instead of stopping the compositor.
 Without the file, every output uses `preferred` mode, `auto` position and
 `auto` scale. No output names or resolutions are hard-coded.
 
+## 5a. Updates page (Settings → Updates)
+
+The page uses the `ivali` control plane and never Arch tools. The
+`caelestia-no-arch` check rejects pacman, paru and checkupdates in the pinned
+QML.
+
+| Action | Command | Privilege |
+|---|---|---|
+| Open the page | `ivali updates --json` | read-only, no network |
+| Check for updates | `ivali updates --check --json` | read-only; `git ls-remote` of the GitOps branch |
+| Deploy update | `ivali updates apply` | `sudo -n systemctl start gitops-reconciler.service`, the one NOPASSWD rule; build and activation happen in the reconciler and the root `gitops-activate` service |
+| Show deploy log | `journalctl -fu gitops-reconciler` in foot | none |
+
+The JSON schema is versioned: `schema: 1`, with the fields `running`,
+`boot`, `rebootPending`, `deploy`, `remoteCommit`, `updateAvailable` and
+`reconciler`. It is defined in `internal/updates`. The shell unit sets
+`PATH=/run/wrappers/bin:…:/run/current-system/sw/bin`, so `ivali` and `sudo`
+resolve.
+
 ## 6. Keybindings
 
 | Keys | Action |

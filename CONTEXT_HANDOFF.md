@@ -63,12 +63,10 @@ goes in sequential MRs through `ivali flow`.
 ## Known blockers and open work (next MRs, in priority order)
 
 1. **Operator:** reboot into the Hyprland generation and run docs/DESKTOP.md §11.
-2. **Caelestia Updates page** (fork `itsivali/caelestia-shell`): it still
-   runs `checkupdates` and `paru -Syu`. Replace it with `ivali generations
-   --json`, `ivali status --json` and `ivali reconcile`, which starts the
-   reconciler through the existing scoped sudo rule. Then bump the pin and
-   add a flake check that rejects pacman, paru and checkupdates in the
-   pinned QML.
+2. **Caelestia Updates page** (issue #94): `ivali updates [--check] --json`
+   and `ivali updates apply` (internal/updates) are implemented, and the fork
+   page is in itsivali/caelestia-shell PR #1. The flake input pin is bumped
+   once that PR merges; the `caelestia-no-arch` check stays RED until then.
 3. `ivali flow start` and `ivali flow run` force `--implement` when stdin is
    not a TTY (`internal/commands/flow.go`, `if f.aiMode { implement = true
    }`) and spawn opencode, then fall back to `kilo` and `agy`. Until that is

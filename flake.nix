@@ -228,6 +228,10 @@
                 "caelestia-shell is not wanted by graphical-session.target"
               ++ lib.optional (caelestiaUnit != null && !(builtins.elem "graphical-session.target" (caelestiaUnit.Unit.PartOf or [ ])))
                 "caelestia-shell does not stop with graphical-session.target"
+              # The Updates page runs `ivali updates` and `ivali updates apply`
+              # (sudo -n systemctl start gitops-reconciler).
+              ++ lib.optional (caelestiaUnit != null && !(lib.any (e: lib.hasInfix "/run/wrappers/bin" e && lib.hasInfix "/run/current-system/sw/bin" e) (lib.toList (caelestiaUnit.Service.Environment or [ ]))))
+                "caelestia-shell PATH lacks /run/wrappers/bin (sudo) or /run/current-system/sw/bin (ivali)"
               ++ map (f: "Home Manager manages runtime-writable ${f} (read-only store symlink)")
                 (builtins.filter (f: builtins.any (w: lib.hasSuffix w f) runtimeWritable) managedFiles)
               ++ lib.optional (!cfg.services.gnome.gnome-keyring.enable) "secret service (gnome-keyring) disabled"
@@ -253,6 +257,24 @@
             echo "greeter sessions: $got"
             [ "$got" = "hyprland-uwsm.desktop " ] || { echo "expected only hyprland-uwsm.desktop"; exit 1; }
             grep -q '^Exec=.*uwsm start' ${dir}/hyprland-uwsm.desktop
+            touch $out
+          '';
+
+        # The pinned Caelestia QML must not use Arch package management: the
+        # Updates page goes through `ivali updates` on NixOS. Builds a grep
+        # over the installed shell tree.
+        caelestia-no-arch =
+          let
+            hm = nixosConfigurations.prague.config.home-manager.users.${defaultUsername};
+            shell = builtins.head (builtins.filter (p: (p.pname or "") == "caelestia-shell") hm.home.packages);
+          in
+          pkgs.runCommand "caelestia-no-arch" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
+            tree=${shell}/share/caelestia-shell
+            if grep -rnwE 'pacman|paru|checkupdates' --include='*.qml' --include='*.js' --include='*.sh' "$tree"; then
+              echo "Arch package-manager commands in the pinned Caelestia tree"
+              exit 1
+            fi
+            grep -q '"ivali", "updates"' "$tree/modules/nexus/pages/UpdatesPage.qml"
             touch $out
           '';
 

@@ -9,11 +9,54 @@ import (
 	"github.com/itsivali/nixos-infrastructure/internal/state"
 )
 
-func CheckGNOME() CheckResult {
-	if _, err := exec.Command("pgrep", "-x", "gnome-shell").Output(); err == nil {
-		return CheckResult{Name: "gnome-shell", State: state.StateHealthy, Message: "GNOME Shell active"}
+// Process and systemd lookups, replaceable in tests.
+var (
+	processRunning = func(name string) bool {
+		return exec.Command("pgrep", "-x", name).Run() == nil
 	}
-	return CheckResult{Name: "gnome-shell", State: state.StateWarning, Message: "GNOME Shell not detected"}
+	unitActive = func(user bool, unit string) bool {
+		args := []string{"is-active", "--quiet", unit}
+		if user {
+			args = append([]string{"--user"}, args...)
+		}
+		return exec.Command("systemctl", args...).Run() == nil
+	}
+)
+
+// CheckCompositor verifies Hyprland runs inside a UWSM session: without
+// graphical-session.target the shell and polkit agent never start.
+func CheckCompositor() CheckResult {
+	if !processRunning("Hyprland") {
+		return CheckResult{Name: "compositor", State: state.StateWarning, Message: "Hyprland not running"}
+	}
+	if !unitActive(true, "graphical-session.target") {
+		return CheckResult{Name: "compositor", State: state.StateWarning, Message: "Hyprland running without graphical-session.target (not started through UWSM)"}
+	}
+	return CheckResult{Name: "compositor", State: state.StateHealthy, Message: "Hyprland (UWSM session)"}
+}
+
+// CheckDisplayManager verifies greetd, the only login manager.
+func CheckDisplayManager() CheckResult {
+	if unitActive(false, "greetd") {
+		return CheckResult{Name: "display-manager", State: state.StateHealthy, Message: "greetd active"}
+	}
+	return CheckResult{Name: "display-manager", State: state.StateWarning, Message: "greetd not active"}
+}
+
+// CheckShell verifies the Caelestia desktop shell user service.
+func CheckShell() CheckResult {
+	if unitActive(true, "caelestia-shell") {
+		return CheckResult{Name: "caelestia-shell", State: state.StateHealthy, Message: "Caelestia shell active"}
+	}
+	return CheckResult{Name: "caelestia-shell", State: state.StateWarning, Message: "caelestia-shell not active (journalctl --user -u caelestia-shell)"}
+}
+
+// CheckPolkitAgent verifies the session's only polkit authentication agent.
+func CheckPolkitAgent() CheckResult {
+	if unitActive(true, "hyprpolkitagent") {
+		return CheckResult{Name: "polkit-agent", State: state.StateHealthy, Message: "hyprpolkitagent active"}
+	}
+	return CheckResult{Name: "polkit-agent", State: state.StateWarning, Message: "hyprpolkitagent not active: privileged prompts will fail"}
 }
 
 func CheckWayland() CheckResult {
@@ -27,15 +70,6 @@ func CheckWayland() CheckResult {
 		return CheckResult{Name: "wayland", State: state.StateHealthy, Message: "Xorg fallback running"}
 	}
 	return CheckResult{Name: "wayland", State: state.StateWarning, Message: "no display server detected"}
-}
-
-func CheckGDM() CheckResult {
-	out, err := exec.Command("systemctl", "is-active", "gdm").CombinedOutput()
-	status := strings.TrimSpace(string(out))
-	if err == nil && status == "active" {
-		return CheckResult{Name: "gdm", State: state.StateHealthy, Message: "GDM active"}
-	}
-	return CheckResult{Name: "gdm", State: state.StateWarning, Message: fmt.Sprintf("GDM is %s", status)}
 }
 
 func CheckPipeWire() CheckResult {
@@ -114,19 +148,14 @@ func CheckPowerManagement() CheckResult {
 	return CheckResult{Name: "power", State: state.StateHealthy, Message: "power management active"}
 }
 
+// CheckLocker verifies a lock screen exists. Caelestia provides it
+// (ext-session-lock via Quickshell), so it is only available while the
+// shell runs; a Wayland session alone does not imply one.
 func CheckLocker() CheckResult {
-	lockers := []string{"gnome-screensaver", "xdg-screensaver", "light-locker", "xscreensaver", "xss-lock"}
-	for _, l := range lockers {
-		if _, err := exec.Command("which", l).Output(); err == nil {
-			return CheckResult{Name: "locker", State: state.StateHealthy, Message: fmt.Sprintf("%s available", l)}
-		}
+	if unitActive(true, "caelestia-shell") {
+		return CheckResult{Name: "locker", State: state.StateHealthy, Message: "Caelestia lock screen (ext-session-lock)"}
 	}
-	// GNOME Shell's built-in locking is the primary screen locker on Wayland;
-	// external lockers are only a fallback check.
-	if os.Getenv("XDG_SESSION_TYPE") == "wayland" {
-		return CheckResult{Name: "locker", State: state.StateHealthy, Message: "GNOME Shell built-in lock (Wayland)"}
-	}
-	return CheckResult{Name: "locker", State: state.StateWarning, Message: "no screen locker found"}
+	return CheckResult{Name: "locker", State: state.StateWarning, Message: "no lock screen: caelestia-shell not running"}
 }
 
 func CheckAMDGPU() CheckResult {
@@ -189,9 +218,11 @@ func CheckPlatformProfile() CheckResult {
 
 func RunAllDesktopChecks() []CheckResult {
 	return []CheckResult{
-		CheckGNOME(),
+		CheckCompositor(),
+		CheckDisplayManager(),
+		CheckShell(),
+		CheckPolkitAgent(),
 		CheckWayland(),
-		CheckGDM(),
 		CheckPipeWire(),
 		CheckWirePlumber(),
 		CheckBluetooth(),

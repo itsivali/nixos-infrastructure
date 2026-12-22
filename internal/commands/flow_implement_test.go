@@ -63,3 +63,14 @@ func flowSubcommand(t *testing.T, name string) *cobra.Command {
 	t.Fatalf("flow %s not found", name)
 	return nil
 }
+
+// GNOME Remote Desktop was retired with GNOME (2026-12-22): `ivali remote`
+// drove an ivali-remote-desktop helper that no longer exists, so the
+// command is gone rather than left to fail at runtime.
+func TestRootHasNoRemoteDesktopCommand(t *testing.T) {
+	for _, c := range Root(&app.App{}).Commands() {
+		if c.Name() == "remote" {
+			t.Fatal("ivali remote (GNOME Remote Desktop) is still registered")
+		}
+	}
+}

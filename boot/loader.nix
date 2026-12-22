@@ -4,7 +4,7 @@
 #
 # Purpose
 # -------
-# Systemd-boot configuration and EFI settings.
+# GRUB bootloader for EFI or legacy BIOS hosts (ivali.boot.loader.mode).
 #
 # Ownership
 # ---------
@@ -100,37 +100,68 @@ let
       ${pkgs.coreutils}/bin/touch $out/share/grub/themes/nixos/select_''${size}.png
     done
   '';
+  cfg = config.ivali.boot.loader;
+  isEfi = cfg.mode == "efi";
 in
 {
-  boot = {
-    loader = {
-      # ── GRUB bootloader ──────────────────────────────────────────────
-      # Switched from systemd-boot to GRUB for branded NixOS boot screen.
-      grub = {
-        enable = true;
-        device = "nodev";
-        efiSupport = true;
-        configurationLimit = 20;
-        theme = grubTheme;
-        extraConfig = ''
-          # Enable splash screen with NixOS logo
-          set gfxmode=auto
-          insmod all_video
-          insmod gfxterm
-          terminal_output gfxterm
-        '';
-      };
-
-      # Disable systemd-boot (replaced by GRUB)
-      systemd-boot.enable = false;
-
-      # Non-zero so the previous-generation recovery entry is reachable
-      # without holding a key (critical for safe rollbacks).
-      timeout = 5;
-
-      efi.canTouchEfiVariables = true;
+  options.ivali.boot.loader = {
+    mode = lib.mkOption {
+      type = lib.types.enum [ "efi" "bios" ];
+      default = "efi";
+      description = ''
+        Firmware boot mode of the host. "efi" installs GRUB to the EFI
+        system partition mounted at /boot; "bios" installs GRUB to the MBR
+        of `biosDevice` (legacy boot, no EFI system partition).
+      '';
     };
 
-    tmp.cleanOnBoot = true;
+    biosDevice = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/dev/disk/by-id/nvme-INTEL_SSDPEKKW256G7_BTPY63560AEV256D";
+      description = ''
+        Whole disk GRUB is installed to in "bios" mode. Prefer a stable
+        /dev/disk/by-id path over /dev/sdX or /dev/nvmeXnY.
+      '';
+    };
+  };
+
+  config = {
+    assertions = [{
+      assertion = isEfi || cfg.biosDevice != null;
+      message = "ivali.boot.loader.biosDevice must be set when ivali.boot.loader.mode = \"bios\".";
+    }];
+
+    boot = {
+      loader = {
+        # ── GRUB bootloader ──────────────────────────────────────────────
+        # Switched from systemd-boot to GRUB for branded NixOS boot screen.
+        grub = {
+          enable = true;
+          device = if isEfi then "nodev" else cfg.biosDevice;
+          efiSupport = isEfi;
+          configurationLimit = 20;
+          theme = grubTheme;
+          extraConfig = ''
+            # Enable splash screen with NixOS logo
+            set gfxmode=auto
+            insmod all_video
+            insmod gfxterm
+            terminal_output gfxterm
+          '';
+        };
+
+        # Disable systemd-boot (replaced by GRUB)
+        systemd-boot.enable = false;
+
+        # Non-zero so the previous-generation recovery entry is reachable
+        # without holding a key (critical for safe rollbacks).
+        timeout = 5;
+
+        efi.canTouchEfiVariables = isEfi;
+      };
+
+      tmp.cleanOnBoot = true;
+    };
   };
 }

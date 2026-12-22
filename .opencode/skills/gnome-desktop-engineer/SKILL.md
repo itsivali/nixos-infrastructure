@@ -72,16 +72,13 @@ end-to-end (AGENTS.md §4.2).
   `home/shell/core/prompt.nix` and Starship is isolated to a single segment.
   Terminal work is about the emulator, not the prompt.
 
-## Firefox / Sidebery
+## Firefox
 
-- Firefox config lives in `home/firefox/default.nix`. Extensions are installed
-  via `pkgs.fetchFirefoxAddon` + a direct xpi drop-in into
-  `<profile>/extensions/` (real files, `force = true`) — not Policies, not
-  `profiles.ivali.extensions.packages` (see `FIREFOX-PERSISTENCE.md`).
-- The native sidebar hosts **Sidebery** as the tab tree:
-  `sidebar.revamp = true`, `sidebar.verticalTabs = false`,
-  `sidebar.visibility = "expand-on-hover"`.
-- When bumping an addon, resolve the new hash with `nix-prefetch-url`.
+- Firefox is stock (`home/firefox/default.nix`: `programs.firefox.enable`
+  only). Settings and extensions come from Firefox Sync.
+- Do not declare `programs.firefox.profiles`, policies, extensions or a custom
+  package: Home Manager would take over profiles.ini and switch Firefox to a
+  new, signed-out profile. The `stock-closure` flake check enforces this.
 
 ## Performance
 

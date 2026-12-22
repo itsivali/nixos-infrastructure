@@ -91,12 +91,6 @@
     pk = "packer";
     con = "consul";
 
-    # ── Ansible ───────────────────────────────────────────────────────
-    an = "ansible";
-    ap = "ansible-playbook";
-    ali = "ansible-lint";
-    ag = "ansible-galaxy";
-
     # ── Shell ─────────────────────────────────────────────────────────
     reload = "exec zsh";
 

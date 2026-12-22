@@ -5,7 +5,9 @@
 # Purpose
 # -------
 # Privacy-focused DNS proxy with ad/tracker/malware blocking for the
-# tailnet. Serves DNS on port 53 and Prometheus metrics on port 4000.
+# tailnet. Tailnet clients query port 53 on tailscale0, which nftables
+# redirects to Blocky on 5335 (systemd-resolved owns 127.0.0.53:53).
+# Prometheus metrics on port 4000.
 #
 # Ownership
 # ---------
@@ -22,8 +24,8 @@
 #
 # Security model
 # --------------
-# * Blocky binds all interfaces (nftables) but the firewall only opens
-#   port 53 on `tailscale0` — the same pattern used for SSH and RDP. The
+# * Blocky binds all interfaces on 5335 but the firewall only opens
+#   it on `tailscale0` — the same pattern used for SSH and RDP. The
 #   service stays unreachable from the public internet.
 # * Runs with the nixpkgs hardened service config (DynamicUser,
 #   ProtectSystem=strict, NoNewPrivileges, SystemCallFilter) plus an
@@ -50,7 +52,20 @@ in
     port = lib.mkOption {
       type = lib.types.port;
       default = 53;
-      description = "UDP/TCP port Blocky listens on for DNS queries.";
+      description = ''
+        DNS port tailnet clients query (on tailscale0). nftables redirects it
+        to `listenPort`.
+      '';
+    };
+
+    listenPort = lib.mkOption {
+      type = lib.types.port;
+      default = 5335;
+      description = ''
+        Port Blocky actually binds. Not 53: systemd-resolved owns
+        127.0.0.53:53 and 127.0.0.54:53, so binding :53 fails. Not 5353:
+        that is mDNS (Avahi).
+      '';
     };
 
     metricsPort = lib.mkOption {
@@ -95,11 +110,13 @@ in
     services.blocky = {
       enable = true;
       settings = {
-        port = cfg.port;
-        httpPort = cfg.metricsPort;
-        logLevel = "warn";
+        ports = {
+          dns = cfg.listenPort;
+          http = cfg.metricsPort;
+        };
+        log.level = "warn";
 
-        upstream = {
+        upstreams.groups = {
           default = cfg.upstreams;
         };
 
@@ -112,15 +129,33 @@ in
       };
     };
 
+    # ── Tailnet DNS: tailscale0:port -> listenPort ────────────────────────
+    # Redirect happens at prerouting (dstnat), before the input filter, so
+    # the firewall below must open listenPort, not port.
+    networking.nftables.tables.ivali-blocky = {
+      family = "inet";
+      content = ''
+        chain prerouting {
+          type nat hook prerouting priority dstnat; policy accept;
+          iifname "tailscale0" udp dport ${toString cfg.port} redirect to :${toString cfg.listenPort}
+          iifname "tailscale0" tcp dport ${toString cfg.port} redirect to :${toString cfg.listenPort}
+        }
+      '';
+    };
+
+    # `redirect` needs nft_redir. Load it at boot: security.lockKernelModules
+    # disables module loading afterwards, and the ruleset would fail to load.
+    boot.kernelModules = [ "nft_redir" ];
+
     # ── Firewall: DNS on Tailscale only (mirrors ssh/daemon.nix and RDP) ──
     networking.firewall.interfaces.tailscale0.allowedTCPPorts =
-      lib.mkIf cfg.tailscaleOnly [ cfg.port ];
+      lib.mkIf cfg.tailscaleOnly [ cfg.listenPort ];
     networking.firewall.interfaces.tailscale0.allowedUDPPorts =
-      lib.mkIf cfg.tailscaleOnly [ cfg.port ];
+      lib.mkIf cfg.tailscaleOnly [ cfg.listenPort ];
     networking.firewall.allowedTCPPorts =
-      lib.mkIf (!cfg.tailscaleOnly) [ cfg.port ];
+      lib.mkIf (!cfg.tailscaleOnly) [ cfg.listenPort ];
     networking.firewall.allowedUDPPorts =
-      lib.mkIf (!cfg.tailscaleOnly) [ cfg.port ];
+      lib.mkIf (!cfg.tailscaleOnly) [ cfg.listenPort ];
 
     # ── AppArmor confinement ──────────────────────────────────────────────
     systemd.services.blocky.serviceConfig.AppArmorProfile =

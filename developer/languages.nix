@@ -18,7 +18,7 @@
 #   - python.nix     — Python (python313, uv, ruff, black, mypy)
 #   - kotlin.nix     — Kotlin/JVM (kotlin, ksp, gradle)
 #   - nix.nix        — Nix dev tools (alejandra, nixd, nil)
-#   - devops.nix     — Platform engineering (terraform, k8s, helm, ansible)
+#   - devops.nix     — Platform engineering (terraform, k8s, helm)
 #   - databases.nix  — Local dev databases (PostgreSQL + Valkey)
 #   - aliases.nix    — Developer shell aliases
 #

@@ -39,13 +39,9 @@
       # Default username (can be overridden per-host)
       defaultUsername = "ivali";
 
-      # Repository-wide nixpkgs overlays (see lib/overlays/).
-      repoOverlays = import ./lib/overlays;
-
       pkgs = import nixpkgs {
         inherit system;
         config.allowUnfree = true;
-        overlays = repoOverlays;
       };
 
       # Hermetic source for the Go tools: only Go source + go.mod/go.sum.
@@ -184,36 +180,6 @@
         bitwarden-smoke = import ./tests/bitwarden-smoke.nix { inherit pkgs sops-nix home-manager; };
         gitlab-token-rotate-smoke = import ./tests/gitlab-token-rotate-smoke.nix { inherit pkgs sops-nix home-manager; };
 
-        # Regression guard for the anyio test-quarantine overlay
-        # (lib/overlays/anyio-tests.nix). Fails evaluation, without building
-        # anyio, if the overlay is no longer applied.
-        anyio-test-quarantine =
-          let
-            expectedTests = [
-              "test_tls_connectable"
-              "test_glob_recurse_symlinks"
-              "test_rglob"
-            ];
-            expectedPaths = [
-              "tests/test_pytest_plugin.py"
-            ];
-
-            # The overlay goes through pythonPackagesExtensions, so it must hold
-            # for every python set the closure can pull anyio from.
-            pythonSets = [ pkgs.python312Packages pkgs.python313Packages pkgs.python314Packages ];
-
-            missingIn =
-              set:
-              builtins.filter (t: !(builtins.elem t (set.anyio.disabledTests or [ ]))) expectedTests
-              ++ builtins.filter (p: !(builtins.elem p (set.anyio.disabledTestPaths or [ ]))) expectedPaths;
-
-            missing = builtins.concatLists (map missingIn pythonSets);
-          in
-          if missing == [ ] then
-            pkgs.runCommand "anyio-test-quarantine" { } "touch $out"
-          else
-            throw "lib/overlays/anyio-tests.nix is not applied; missing: ${builtins.concatStringsSep ", " missing}";
-
         # Regression guard for the retry-safe GitOps deploy decision
         # (scripts/gitops-reconcile.sh). A build that is interrupted after the
         # pull must still be retried, so the reconciler decides "up to date"
@@ -227,22 +193,111 @@
               touch $out
             '';
 
-        # Regression guard for the collabora-desktop coda-qt link-fix overlay
-        # (lib/overlays/collabora-desktop.nix + lib/overlays/patches/). Fails
-        # evaluation, without building collabora-desktop, if the overlay is no
-        # longer applied (e.g. the overlay is dropped before the pinned nixpkgs
-        # contains upstream commit c2342c171205).
-        collabora-desktop-link-fix =
+        # Regression guard for device firmware (boot/kernel.nix). prague's
+        # Realtek WiFi (rtw88/rtl8821c) and Bluetooth firmware come from
+        # linux-firmware. hardware.enableAllFirmware adds unfree blobs for
+        # hardware it does not have (Apple FaceTime HD, Broadcom b43/BT, Xbox
+        # dongle) that are not cached and are fetched from vendor servers at
+        # build time; a timed-out Apple download failed a fresh install.
+        device-firmware =
           let
-            fixPatch = ./lib/overlays/patches/collabora-desktop/0002-fix-coda-qt-link.patch;
-            applied = builtins.any
-              (p: builtins.toString p == builtins.toString fixPatch)
-              (pkgs.collabora-desktop.patches or [ ]);
+            # config.hardware.firmware is applied into one buildEnv; read the
+            # individual packages from the option's definitions instead.
+            names = map (p: p.pname or p.name)
+              (lib.flatten nixosConfigurations.prague.options.hardware.firmware.definitions);
+            unwanted = builtins.filter
+              (n: builtins.elem n [ "facetimehd-calibration" "facetimehd-firmware" "broadcom-bt-firmware" "b43-firmware" "xone-dongle-firmware" ])
+              names;
+            failures =
+              lib.optional (unwanted != [ ]) "prague: unneeded vendor firmware in closure: ${builtins.concatStringsSep ", " unwanted}"
+              ++ lib.optional (!builtins.elem "linux-firmware" names) "prague: linux-firmware (rtw88/rtl8821c WiFi + Realtek BT) missing";
           in
-          if applied then
-            pkgs.runCommand "collabora-desktop-link-fix" { } "touch $out"
+          if failures == [ ] then
+            pkgs.runCommand "device-firmware" { } "touch $out"
           else
-            throw "lib/overlays/collabora-desktop.nix is not applied; missing 0002-fix-coda-qt-link.patch in pkgs.collabora-desktop.patches";
+            throw "device-firmware: ${builtins.concatStringsSep "; " failures}";
+
+        # Regression guard for the bootloader firmware mode (boot/loader.nix).
+        # prague boots in legacy BIOS mode (GRUB in the MBR, no EFI system
+        # partition); an EFI-only loader config makes nixos-rebuild switch
+        # fail to install GRUB. Hosts on the shared EFI hardware config must
+        # keep the EFI loader. Evaluation-only: nothing is built.
+        bootloader-mode =
+          let
+            loaderOf = host: nixosConfigurations.${host}.config.boot.loader;
+            prague = loaderOf "prague";
+            tuscany = loaderOf "tuscany";
+            failures =
+              lib.optional prague.grub.efiSupport "prague: grub.efiSupport must be false (BIOS host)"
+              ++ lib.optional prague.efi.canTouchEfiVariables "prague: efi.canTouchEfiVariables must be false (BIOS host)"
+              ++ lib.optional (prague.grub.devices != [ "/dev/disk/by-id/nvme-INTEL_SSDPEKKW256G7_BTPY63560AEV256D" ])
+                "prague: grub must install to the NVMe disk MBR, got ${builtins.toJSON prague.grub.devices}"
+              ++ lib.optional (!tuscany.grub.efiSupport) "tuscany: grub.efiSupport must stay true (EFI host)"
+              ++ lib.optional (tuscany.grub.devices != [ "nodev" ]) "tuscany: grub must stay on nodev (EFI host)";
+          in
+          if failures == [ ] then
+            pkgs.runCommand "bootloader-mode" { } "touch $out"
+          else
+            throw "bootloader-mode: ${builtins.concatStringsSep "; " failures}";
+
+        # Regression guard for Blocky's DNS listener (services/blocky). Port 53
+        # on 127.0.0.53/54 belongs to systemd-resolved, so binding :53 failed
+        # with "address already in use". Blocky listens on an unprivileged
+        # port and nftables redirects tailnet DNS (tailscale0:53) to it. The
+        # redirect needs nft_redir loaded at boot: kernel module loading is
+        # locked afterwards (security.lockKernelModules).
+        blocky-dns =
+          let
+            cfg = nixosConfigurations.prague.config;
+            s = cfg.services.blocky.settings;
+            listen = toString cfg.ivali.services.blocky.listenPort;
+            nat = cfg.networking.nftables.tables.ivali-blocky.content or "";
+            ts = cfg.networking.firewall.interfaces.tailscale0 or { };
+            failures =
+              lib.optional (s ? port || s ? httpPort || s ? upstream || s ? logLevel) "blocky: deprecated settings (port/httpPort/upstream/logLevel -> ports/upstreams.groups/log.level)"
+              ++ lib.optional ((s.ports.dns or null) == 53 || (s.ports.dns or null) == "53" || (s.ports.dns or null) == ":53") "blocky: listens on :53, which systemd-resolved owns"
+              ++ lib.optional (toString (s.ports.dns or "") != listen) "blocky: ports.dns (${toString (s.ports.dns or "unset")}) != listenPort (${listen})"
+              ++ lib.optional (builtins.match ".*iifname \"tailscale0\" udp dport 53 redirect to :${listen}.*" nat == null) "nftables: no tailscale0 udp 53 -> ${listen} redirect"
+              ++ lib.optional (builtins.match ".*iifname \"tailscale0\" tcp dport 53 redirect to :${listen}.*" nat == null) "nftables: no tailscale0 tcp 53 -> ${listen} redirect"
+              ++ lib.optional (!builtins.elem "nft_redir" cfg.boot.kernelModules) "nft_redir not loaded at boot (module loading is locked later)"
+              ++ lib.optional (!builtins.elem cfg.ivali.services.blocky.listenPort (ts.allowedUDPPorts or [ ])) "firewall: tailscale0 UDP ${listen} not open"
+              ++ lib.optional (builtins.elem 53 cfg.networking.firewall.allowedUDPPorts) "firewall: DNS open on all interfaces";
+          in
+          if failures == [ ] then
+            pkgs.runCommand "blocky-dns" { } "touch $out"
+          else
+            throw "blocky-dns: ${builtins.concatStringsSep "; " failures}";
+
+        # Regression guard for a cache-friendly, stock closure. Any nixpkgs
+        # overlay changes package hashes and forces local source builds (the
+        # anyio test overlay made every install compile Firefox, onnxruntime
+        # and ~30 python packages for hours). Firefox is stock: Home Manager
+        # installs it but manages no profile, so Firefox keeps using the
+        # profile it created (where the Sync sign-in lives). Ansible is not
+        # installed. Evaluation-only: nothing is built.
+        stock-closure =
+          let
+            cfg = nixosConfigurations.prague.config;
+            hm = cfg.home-manager.users.${defaultUsername};
+            stock = import nixpkgs { inherit system; config.allowUnfree = true; };
+            namesOf = ps: map (p: p.pname or p.name or "") ps;
+            installed = namesOf (cfg.environment.systemPackages ++ hm.home.packages);
+            ansible = builtins.filter (n: builtins.elem n [ "ansible" "ansible-lint" "python3.14-ansible" "python3.13-ansible" ]) installed;
+            mozillaFiles = builtins.filter (lib.hasInfix "mozilla/firefox") (builtins.attrNames hm.home.file ++ builtins.attrNames hm.xdg.configFile);
+            failures =
+              lib.optional (cfg.nixpkgs.overlays != [ ]) "prague: nixpkgs overlays present (${toString (builtins.length cfg.nixpkgs.overlays)}); they defeat the binary cache"
+              ++ lib.optional (cfg.nixpkgs.pkgs.firefox-unwrapped.outPath or nixosConfigurations.prague.pkgs.firefox-unwrapped.outPath != stock.firefox-unwrapped.outPath)
+                "prague: firefox-unwrapped differs from stock nixpkgs (would build from source)"
+              ++ lib.optional (hm.programs.firefox.profiles != { }) "firefox: Home Manager manages profiles (${toString (builtins.attrNames hm.programs.firefox.profiles)}); would replace the signed-in profile"
+              ++ lib.optional (hm.programs.firefox.policies != { }) "firefox: enterprise policies set"
+              ++ lib.optional (hm.programs.firefox.package.outPath != stock.firefox.outPath) "firefox: package is not stock pkgs.firefox"
+              ++ lib.optional (mozillaFiles != [ ]) "firefox: Home Manager writes into the Firefox profile dir: ${toString mozillaFiles}"
+              ++ lib.optional (ansible != [ ]) "ansible installed: ${toString ansible}";
+          in
+          if failures == [ ] then
+            pkgs.runCommand "stock-closure" { } "touch $out"
+          else
+            throw "stock-closure: ${builtins.concatStringsSep "; " failures}";
       };
     };
 }

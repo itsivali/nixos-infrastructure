@@ -1,5 +1,74 @@
 # Context Handoff — GNOME Workstation Remediation & Integration
 
+## 0. 2026-12-21 — prague fresh install (UNCOMMITTED, read first)
+
+**Objective:** get `scripts/install-fresh-nixos.sh` to complete on a freshly
+reinstalled prague (legacy BIOS, AMD, Realtek WiFi/BT).
+
+**State:** all changes below are in the working tree of `main`, uncommitted.
+`ivali` is not installed yet on the fresh system, so `ivali flow` was not
+available. Status: IMPLEMENTED + VERIFIED (eval gates, full system build) +
+DEPLOYED: generation 4 booted 2026-12-22; the tree evaluates to exactly
+/run/current-system (1hfag2sk…-nixos-system-prague). Still failing at boot:
+tailscaled-autoconnect (stale SOPS authkey), gitlab-runner-health/-reconcile.
+
+**Changes**
+
+- BIOS boot: `boot/loader.nix` gains `ivali.boot.loader.{mode,biosDevice}`
+  (default `efi`); `hosts/prague.nix` sets `bios` on the NVMe by-id path.
+- Firmware: `boot/kernel.nix` uses `enableRedistributableFirmware` instead of
+  `enableAllFirmware` (an uncached Apple facetimehd download failed the build).
+- Cache: all nixpkgs overlays removed (`lib/overlays/` deleted: anyio test
+  quarantine + collabora-desktop patch). The anyio overlay forced local source
+  builds of Firefox, onnxruntime and ~30 python packages. Full system build is
+  now ~5 min instead of >1 h.
+- Firefox: stock `programs.firefox.enable` only. No HM-managed profile — the
+  Sync sign-in lives in Firefox's own profile
+  `~/.config/mozilla/firefox/bxk3hskl.default`. Deleted Sidebery bootstrap,
+  `theme/mokka/firefox.nix`, `FIREFOX-PERSISTENCE.md`,
+  `scripts/firefox-camera-diagnostic.sh`.
+- Removed: ansible + ansible-lint packages and aliases (`ansible/` playbook
+  dir kept), collabora-desktop.
+- SSH: prague's own key added to `hosts/prague.nix`; old shared key removed
+  from `system/users.nix` (tuscany now has no authorized keys).
+- Installer: tty detection (no crash without a terminal), same-file
+  `--age-key-file`, nix build errors copied into the install log, generated
+  hardware config formatted, architecture check skipped (not failed) without Go.
+- New flake checks: `bootloader-mode`, `device-firmware`, `stock-closure`.
+  Removed checks: `anyio-test-quarantine`, `collabora-desktop-link-fix`
+  (approved by the operator together with the overlays).
+
+**Verified:** `nix fmt -- --check`, `nix flake check --no-build`, host eval,
+`go run ./cmd/check-architecture` (PASS), full
+`nix build .#nixosConfigurations.prague.config.system.build.toplevel`.
+**Not run:** VM smoke tests, Go tests (no Go changes), the switch itself.
+
+**Installer run 2026-12-21 04:06:** switch activated generation 3 and installed
+GRUB to the NVMe MBR (BIOS fix confirmed). Four units failed:
+- `blocky`: bound :53, owned by systemd-resolved (127.0.0.53/54). Fixed:
+  listens on 5335, nftables `ivali-blocky` redirects tailscale0:53, `nft_redir`
+  loaded at boot, deprecated settings migrated. Check: `blocky-dns`.
+- `tailscaled-autoconnect`: SOPS `tailscale_authkey` revoked/expired. Operator
+  chose a one-time `sudo tailscale login`; the secret is still stale.
+- `gitlab-runner-health` / `-reconcile`: "Cannot reach GitLab" during the
+  switch while DNS was down. Unconfirmed whether transient.
+
+**Next exact action**
+
+1. `sudo nixos-rebuild boot --flake ~/nixos-infrastructure#prague`, then reboot
+   (NOT `switch`: module loading is locked, nft_redir only loads at boot).
+2. After reboot: `sudo tailscale login`, `sudo systemctl restart blocky
+   gitlab-runner-health`; verify GRUB, WiFi (rtw88), Bluetooth, Firefox
+   still signed in, `systemctl --failed` empty.
+3. `ivali flow start fix "prague fresh install: BIOS boot, stock closure"`,
+   then validate / commit / push / mr.
+4. `scripts/1.blob` (empty, unknown origin) — confirm with operator, then delete.
+
+**Relevant documents:** AGENTS.md, IVALI_FLOW.md, this section, DOCS.md.
+
+---
+
+
 ## 1. Mission
 
 Bring the existing NixOS GNOME workstation implementation to a **polished, GNOME-native, reliable, declarative, secure, observable, and workflow-focused desktop** without unnecessarily redesigning the repository.
@@ -2402,10 +2471,9 @@ dedicated `docs:` regeneration MR is the correct follow-up.
 
 ## 7. Collabora Overlay
 
-`lib/overlays/collabora-desktop.nix` (+ patch
-`patches/collabora-desktop/0002-fix-coda-qt-link.patch`) is a temporary
-workaround. Remove it once the pinned nixpkgs is at/after upstream commit
-`c2342c171205`.
+Removed 2026-12-21 together with collabora-desktop itself (see the
+2026-12-21 fresh-install section at the top of this file). There are no
+nixpkgs overlays any more; the `stock-closure` flake check keeps it that way.
 
 ## 8. Next Exact Action
 

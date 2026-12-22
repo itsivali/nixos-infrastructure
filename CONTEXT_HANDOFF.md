@@ -71,10 +71,11 @@ goes in sequential MRs through `ivali flow`.
    spawn opencode, kilo or agy without a TTY unless `--implement` is given
    explicitly (`implementWanted` in internal/commands/flow.go). The PATH
    stubs are no longer needed once this is deployed.
-4. `ivali desktop` and `internal/platform/health/desktop.go` check for
-   gnome-shell and GNOME's lock screen. Rewrite them for Hyprland, Caelestia
-   and the polkit agent, and remove `ivali remote` (its helper
-   `ivali-remote-desktop` no longer exists). Do both test-first.
+4. Fixed (issue #96): `ivali desktop health` checks the compositor
+   (Hyprland inside a UWSM graphical-session.target), greetd,
+   caelestia-shell, hyprpolkitagent and the Caelestia lock screen instead of
+   gnome-shell, GDM and the GNOME lock. `ivali remote` was removed (GNOME
+   Remote Desktop is retired).
 5. `scripts/rollback.sh` uses `nixos-rebuild switch --rollback` (one
    generation back from the profile), which is wrong after a staged `boot`.
    Route deployment-health rollbacks through gitops-activate with the

@@ -11,7 +11,7 @@
 | **ci** | `ci/` | ci-deploy.nix, gitlab-runner.nix |
 | **cloud** | `cloud/` | options.nix |
 | **configuration.nix** | `configuration.nix/` | configuration.nix |
-| **desktop** | `desktop/` | audio.nix, colors.nix, environment.nix, fonts.nix, gpu.nix, ... |
+| **desktop** | `desktop/` | audio.nix, colors.nix, environment.nix, fonts.nix, packages.nix, ... |
 | **developer** | `developer/` | ai-fallback.nix, aliases.nix, antigravity.nix, databases.nix, devops.nix, ... |
 | **flake.nix** | `flake.nix/` | flake.nix |
 | **hardware** | `hardware/` | usb-power.nix |
@@ -36,8 +36,10 @@
 |--------|----------|---------|
 | default | `home/audio/default.nix` | default |
 | boost | `home/audio/boost.nix` | boost |
+| default | `home/caelestia/default.nix` | default |
 | default | `home/cloud/default.nix` | User-level cloud integration modules:... |
 | onedrive | `home/cloud/onedrive.nix` | onedrive |
+| default | `home/desktop/default.nix` | default |
 | default | `home/editors/default.nix` | default |
 | neovim | `home/editors/neovim.nix` | neovim |
 | zed | `home/editors/zed.nix` | zed |
@@ -54,13 +56,7 @@
 | delta | `home/git/delta.nix` | delta |
 | git | `home/git/git.nix` | Configure Git defaults for the develo... |
 | packages | `home/git/packages.nix` | packages |
-| default | `home/gnome/default.nix` | default |
-| applications | `home/gnome/applications.nix` | applications |
-| desktop | `home/gnome/desktop.nix` | desktop |
-| extensions | `home/gnome/extensions.nix` | extensions |
-| keyboard | `home/gnome/keyboard.nix` | keyboard |
-| remote-desktop | `home/gnome/remote-desktop.nix` | remote-desktop |
-| webapps | `home/gnome/webapps.nix` | webapps |
+| default | `home/hyprland/default.nix` | default |
 | default | `home/identity/default.nix` | default |
 | default | `home/services/default.nix` | default |
 | auto-format | `home/services/auto-format.nix` | auto-format |

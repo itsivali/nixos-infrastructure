@@ -180,6 +180,7 @@ Caelestia wrapper's own Material Symbols, Rubik and CaskaydiaCove.
 ## 8. Troubleshooting
 
 ```bash
+ivali desktop health                           # compositor (UWSM), greetd, shell, polkit agent, lock, audio, BT, GPU…
 journalctl --user -u caelestia-shell -b        # shell log (QML errors)
 caelestia-shell log                            # Quickshell's own log viewer
 systemctl --user status graphical-session.target caelestia-shell hyprpolkitagent cliphist
@@ -226,6 +227,7 @@ merge from swapping the login stack under a live session. The
 Nothing on this list has been verified yet.
 
 - [ ] tuigreet appears, and *Hyprland (UWSM)* is listed and logs in
+- [ ] `ivali desktop health` reports compositor, display-manager, caelestia-shell, polkit-agent and locker healthy
 - [ ] `systemctl --user is-active caelestia-shell hyprpolkitagent cliphist` reports all active; one `qs` process
 - [ ] Bar, launcher (tap Super), Settings (Super+,) and About open; `journalctl --user -u caelestia-shell` has no QML import errors
 - [ ] Weather shows °C and the location picker saves to `shell.json`

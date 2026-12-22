@@ -21,8 +21,8 @@ func CmdDesktop(a *app.App) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "desktop",
-		Short: "GNOME desktop diagnostics and health",
-		Long: `Desktop diagnostics for the GNOME workstation.
+		Short: "Desktop diagnostics and health (Hyprland + Caelestia)",
+		Long: `Desktop diagnostics for prague's Hyprland (UWSM) + Caelestia desktop.
 
 Subcommands:
   health        Run desktop health checks
@@ -35,7 +35,7 @@ Subcommands:
 	healthCmd := &cobra.Command{
 		Use:   "health",
 		Short: "Run desktop health checks",
-		Long:  "Display health status of the GNOME desktop environment and related services.",
+		Long:  "Display health status of the compositor, login manager, Caelestia shell, polkit agent, lock screen and related services.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t := a.Term
 			fmt.Println()

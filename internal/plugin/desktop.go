@@ -51,6 +51,7 @@ func (p *DesktopPlugin) Status() *state.ComponentStatus {
 	// plugin correct as the host configuration evolves.
 	installed := []string{}
 	for _, probe := range []struct{ bin, name string }{
+		{"Hyprland", "hyprland"},
 		{"gnome-shell", "gnome"},
 		{"xfce4-session", "xfce"},
 		{"plasmashell", "kde"},

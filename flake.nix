@@ -295,6 +295,20 @@
             touch $out
           '';
 
+        # Nix trusted users can disable the sandbox, add substituters or set
+        # build hooks: root-equivalent. Only root and the operator are
+        # trusted. The GitLab runner uses the shell executor, so any CI job
+        # would run with that trust; CI only needs ordinary (sandboxed)
+        # builds. Evaluation-only.
+        nix-trust =
+          let
+            trusted = lib.unique nixosConfigurations.prague.config.nix.settings.trusted-users;
+          in
+          if lib.sort lib.lessThan trusted == [ "ivali" "root" ] then
+            pkgs.runCommand "nix-trust" { } "touch $out"
+          else
+            throw "nix-trust: trusted-users must be exactly root and ivali, got ${builtins.toJSON trusted}";
+
         # Prague is the only supported host (ARCHITECTURE.md, Host
         # composition). Guards against a second nixosConfigurations output,
         # a retired host spec coming back, the generic hardware fallback

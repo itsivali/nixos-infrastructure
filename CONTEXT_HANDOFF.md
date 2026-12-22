@@ -86,12 +86,11 @@ goes in sequential MRs through `ivali flow`.
    code is in `scripts/lib/gitops-activation.sh`. `rollback-on-failure` ran a
    single-file copy, which would have lacked lib/; the `rollback-packaging`
    check now enforces a whole-directory copy.
-6. Spec §11.2, not started: the web API ignores `REPO_DIR` (root is `"."`);
-   check that every Go deploy path takes the lock; consolidate the Go
-   deployment engine with the shell reconciler into one authority; HMAC
-   over the body plus a nonce for replay protection; review
-   `nix.settings.trusted-users` (the gitlab-runner) and the operator's sudo
-   policy (`ivali ALL` plus NOPASSWD nixos-rebuild).
+6. Spec §11.2 review (2026-12-22): findings are in ARCHITECTURE_PROGRESS.md §29.
+   #1 gitlab-runner trusted-users: fixed (#99). #2 and #3 (a single deploy
+   authority; Go rollback delegating to rollback.sh) and #5 (API request
+   integrity) are in progress as separate MRs. #4 (NOPASSWD nixos-rebuild):
+   kept by operator decision.
 7. Alert email: Resend relay implemented (issue #93; docs/observability.md
    "Alert email"), sending from onboarding@resend.dev to itsivali@gmail.com.
    The key is in SOPS (#97) and rotates monthly (resend-key-rotate.timer).

@@ -6,7 +6,7 @@
 **Status:** Active stabilization contract
 **Baseline:** P0–P4 stabilization complete
 **Primary host:** `prague`
-**Next migration:** GNOME → KDE Plasma
+**Next migration:** GNOME → Hyprland (UWSM) + Caelestia (superseded the earlier GNOME → KDE Plasma plan on 2026-12-22, issue #91; implemented, runtime verification pending — see docs/DESKTOP.md)
 **Strategic runtime migration:** Go → Elixir/OTP
 **Authority:** `STABILIZATION.md`, `ARCHITECTURE.md`, `ARCHITECTURE_AUDIT.md`, `IVALi_FLOW.md`
 

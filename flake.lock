@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "caelestia-shell": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791468167,
+        "narHash": "sha256-ApveCoMKt2cfIrKiyEbZKprUJEkRJsk6Ghc6abzz/wA=",
+        "owner": "itsivali",
+        "repo": "caelestia-shell",
+        "rev": "6edde0109abdf93f6dc3b5166d4c3e01f92c58ba",
+        "type": "github"
+      },
+      "original": {
+        "owner": "itsivali",
+        "repo": "caelestia-shell",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -38,6 +54,7 @@
     },
     "root": {
       "inputs": {
+        "caelestia-shell": "caelestia-shell",
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs",
         "sops-nix": "sops-nix"

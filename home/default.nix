@@ -10,11 +10,11 @@
 #
 ##############################################################################
 
-{ hostSpec, ... }:
+{ lib, hostSpec, ... }:
 
 let
   hostConfig = hostSpec.config or { };
-  gnomeEnabled = hostConfig.ivali.desktop.gnome.enable or false;
+  desktopEnabled = hostConfig.ivali.desktop.hyprland.enable or false;
 in
 {
   imports = [
@@ -25,7 +25,7 @@ in
     ./firefox
   ]
   ++ [ ./audio ./cloud ]
-  ++ (if gnomeEnabled then [ ./gnome ] else [ ])
+  ++ lib.optionals desktopEnabled [ ./hyprland ./caelestia ./desktop ]
   ++ [
     ./shell
     ./git

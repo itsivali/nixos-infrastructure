@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install-fresh-nixos.sh — NixOS + GNOME bootstrap
+# install-fresh-nixos.sh — NixOS + Hyprland/Caelestia bootstrap
 #
 # Bootstrap a freshly installed NixOS machine with the desktop and
 # infrastructure flake. Designed to run on a new NixOS system (as your normal
@@ -36,7 +36,7 @@
 # Flags:
 #   --host NAME              Host name (default: current hostname)
 #   --user NAME              Username (default: current user)
-#   --desktop gnome          Desktop environment (default: gnome)
+#   --desktop hyprland       Desktop label for the install log (default: hyprland)
 #   --repo-url URL           Git clone URL (default: git@gitlab.com:... over SSH)
 #   --push-url URL           Git push URL
 #   --branch BRANCH          Git branch (default: main)
@@ -124,7 +124,7 @@ NIX_TRUST_DROPIN=/run/systemd/system/nix-daemon.service.d/10-bootstrap-trust.con
 HOST="${HOST:-}"
 USER_NAME="${USER_NAME:-}"
 YES="${YES:-false}"
-DESKTOP="${DESKTOP:-gnome}"
+DESKTOP="${DESKTOP:-hyprland}"
 FEATURES="${FEATURES:-secrets,bitwarden,gitlab-runner,tailscale,tailscale-exit-node,ssh}"
 TAILNET_DOMAIN="${TAILNET_DOMAIN:-codlet-trench.ts.net}"
 SSH_KEYS="${SSH_KEYS:-}"
@@ -206,7 +206,7 @@ while [[ $# -gt 0 ]]; do
       echo "Identity"
       echo "  --host NAME              Host name (default: current hostname)"
       echo "  --user NAME              Username (default: current user)"
-      echo "  --desktop TYPE           Desktop: gnome (default)"
+      echo "  --desktop TYPE           Desktop label: hyprland (default)"
       echo "  --tailnet-domain DOMAIN  Tailscale domain"
       echo ""
       echo "Repository"
@@ -275,7 +275,7 @@ banner() {
   printf '%s\n' "${C_CYAN}"
   cat <<'BANNER'
 ╔═══════════════════════════════════════════════════════════╗
-║        NixOS + GNOME · Infrastructure Bootstrap         ║
+║      NixOS + Hyprland · Infrastructure Bootstrap        ║
 ╚══════════════════════════════════════════════════════════╝
 BANNER
   printf '%s\n' "${C_RESET}"
@@ -701,7 +701,7 @@ setup_ssh_keys() {
   fi
 
   # Load the key into an agent so repeated git/ssh calls in this run are cheap.
-  # GNOME's keyring takes over after the switch (programs.ssh.startAgent = false).
+  # gnome-keyring (secret service, desktop/hyprland) takes over after the switch (programs.ssh.startAgent = false).
   if [[ -z "${SSH_AUTH_SOCK:-}" ]] && command -v ssh-agent >/dev/null 2>&1; then
     eval "$(ssh-agent -s)" >/dev/null 2>&1 || true
     note "Started a temporary ssh-agent for this run"
@@ -1330,7 +1330,7 @@ ${keys_block}  ];
     ssh = ${f_ssh};
   };
   config = {
-    ivali.desktop.gnome.enable = true;
+    ivali.desktop.hyprland.enable = true;
   };
 }
 EOF

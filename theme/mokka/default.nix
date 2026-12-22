@@ -39,7 +39,7 @@ in
   name = "mokka";
   displayName = "Mokka";
 
-  description = "Catppuccin Mocha Mauve design system for GNOME/GTK";
+  description = "Catppuccin Mocha Mauve design system for Hyprland, Caelestia and GTK";
 
   # GTK theme configuration (GTK3/GTK4)
   # Consumed by home/theming.nix for the GTK theme + icon theme + cursor

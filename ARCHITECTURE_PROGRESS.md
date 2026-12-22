@@ -1129,3 +1129,32 @@ Continuous re-audit           ████████████████�
   source hash (`lib/go-src.nix` keeps directories, and
   `lib/host-templates/` was removed); unit files are identical modulo store
   hashes (nix-diff).
+
+---
+
+# 26. 2026-12-22 — GNOME → Hyprland + Caelestia (issue #91)
+
+**State:** IMPLEMENTED + VERIFIED by evaluation, flake checks and a full
+system build. NOT DEPLOYED; runtime verification on prague pending
+(docs/DESKTOP.md §11).
+
+- New domain modules: `desktop/hyprland` (system: Hyprland + UWSM, greetd/
+  tuigreet, portals, polkit, keyring, the hardware services formerly owned
+  by the GNOME session module), `home/hyprland` (Lua config),
+  `home/caelestia` (shell package, user services, seeded runtime state),
+  `home/desktop` (apps, foot, web apps). GPU config moved from the generic
+  `desktop/common/gpu.nix` to `hosts/prague/graphics.nix`.
+- Retired: `desktop/gnome/`, `desktop/login/` (empty GDM stub),
+  `desktop/remote-desktop/` (empty), `home/gnome/`,
+  `desktop/common/portals.nix` (GNOME portal), GNOME Remote Desktop
+  (operator decision: retired, not replaced).
+- Single owners enforced by the `desktop-session` flake check; the generated
+  Hyprland config is validated by Hyprland itself (`hyprland-config`).
+- Mokka tokens consolidated in `theme/mokka/colors.nix` (`palette`,
+  `tokens`); `desktop/common/colors.nix` defaults read from it.
+- GitOps: display-stack changes are staged with `nixos-rebuild boot`
+  (`gitops_activation_mode`, `gitops-activation-mode` check); deploy state
+  `staged` counts as deployed.
+- Documentation conflict resolved: MIGRATION-READINESS.md and
+  STABILIZATION-MATRIX.md planned GNOME → KDE Plasma; superseded by the
+  operator's Hyprland + Caelestia decision (banners added, history kept).

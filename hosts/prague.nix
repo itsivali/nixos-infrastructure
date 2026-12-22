@@ -69,14 +69,13 @@
     ivali.security.firewall.enable = true;
 
     # Remote desktop is intended to be reachable through Tailscale only.
-    ivali.desktop.remote-desktop.enable = true;
 
     ##########################################################################
     # DESKTOP
     ##########################################################################
 
-    # GNOME on Wayland with GDM.
-    ivali.desktop.gnome.enable = true;
+    # Hyprland (UWSM) + Caelestia shell, greetd/tuigreet login.
+    ivali.desktop.hyprland.enable = true;
 
     # Developer tools.
     ivali.kilocode.enable = true;

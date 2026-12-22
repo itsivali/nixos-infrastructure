@@ -10,7 +10,7 @@
 # ---------
 # boot.kernelPackages, boot.blacklistedKernelModules,
 # boot.extraModulePackages, boot.initrd.kernelModules,
-# boot.kernelModules, boot.kernelParams, hardware.enableAllFirmware
+# boot.kernelModules, boot.kernelParams, hardware.enableRedistributableFirmware
 #
 # RTL8821CE WiFi (Lenovo AMD laptop)
 # ----------------------------------
@@ -19,7 +19,7 @@
 # out-of-tree rtl8821ce module does not build against 7.x kernels, so it
 # must not be used; using it (or blacklisting rtw88) leaves no WiFi on
 # the latest kernels. rtw88 needs the rtl8821c firmware, provided by
-# hardware.enableAllFirmware.
+# linux-firmware via hardware.enableRedistributableFirmware.
 #
 # Does NOT Own
 # ------------
@@ -178,7 +178,11 @@
     };
 
     # Ensure WiFi (rtw88/rtl8821c), Bluetooth, and other device firmware is
-    # installed — rtw88 fails to probe without its firmware.
-    hardware.enableAllFirmware = true;
+    # installed — rtw88 fails to probe without its firmware. linux-firmware
+    # (redistributable) carries both the rtw88 WiFi and Realtek BT blobs.
+    # Not enableAllFirmware: it only adds unfree firmware for hardware these
+    # hosts lack (Apple FaceTime HD, Broadcom b43/BT, Xbox dongle), which is
+    # uncached and fetched from vendor servers on every build.
+    hardware.enableRedistributableFirmware = true;
   };
 }

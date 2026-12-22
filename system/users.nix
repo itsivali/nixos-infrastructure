@@ -19,17 +19,12 @@
 
 { username, ... }:
 
-let
-  gitlabSshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFrfkLmTc690z2/Mk2SJbymqiJEjqOdU3RR8V+sOghq5 itsivali@outlook.com";
-in
 {
+  # Authorized SSH keys come from each host spec's sshAuthorizedKeys, not
+  # from here.
   users.users.${username} = {
     isNormalUser = true;
     description = "Willis Ivali";
     extraGroups = [ "wheel" "networkmanager" "video" "audio" "docker" ];
-
-    openssh.authorizedKeys.keys = [
-      gitlabSshKey
-    ];
   };
 }

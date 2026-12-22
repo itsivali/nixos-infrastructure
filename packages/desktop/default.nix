@@ -37,19 +37,6 @@ with pkgs; [
   zoom-us
 
   # Productivity
-  #
-  # collabora-desktop: temporarily out of the first-switch closure. It is
-  # patched by lib/overlays/collabora-desktop.nix (upstream does not link
-  # without 0002-fix-coda-qt-link.patch), so its hash matches nothing in
-  # cache.nixos.org and it must be compiled locally — a LibreOffice-scale
-  # build, hours of it on two cores, in front of everything else in the
-  # rebuild. Re-enable once the machine is up and let a background rebuild
-  # or the GitOps reconciler absorb the compile.
-  #
-  # Dropping it here does not affect the collabora-desktop-link-fix check in
-  # flake.nix: that inspects pkgs.collabora-desktop.patches at eval time and
-  # never builds or installs the package.
-  # collabora-desktop
   obsidian
   notion-app-enhanced
 

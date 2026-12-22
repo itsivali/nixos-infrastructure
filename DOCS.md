@@ -141,7 +141,7 @@ Ownership
 ---------
 boot.kernelPackages, boot.blacklistedKernelModules,
 boot.extraModulePackages, boot.initrd.kernelModules,
-boot.kernelModules, boot.kernelParams, hardware.enableAllFirmware
+boot.kernelModules, boot.kernelParams, hardware.enableRedistributableFirmware
 RTL8821CE WiFi (Lenovo AMD laptop)
 ----------------------------------
 The chipset is served by the in-kernel rtw88 driver
@@ -149,7 +149,7 @@ The chipset is served by the in-kernel rtw88 driver
 out-of-tree rtl8821ce module does not build against 7.x kernels, so it
 must not be used; using it (or blacklisting rtw88) leaves no WiFi on
 the latest kernels. rtw88 needs the rtl8821c firmware, provided by
-hardware.enableAllFirmware.
+linux-firmware via hardware.enableRedistributableFirmware.
 Does NOT Own
 ------------
 - Sysctl tuning (boot/sysctl.nix)
@@ -1363,17 +1363,13 @@ xdg.userDirs
 ## home/firefox/default.nix
 
 #############################################################################
-Firefox — Heavy Customization (privacy / perf / Gruvbox UI)
+Firefox
 Purpose
 -------
-Declarative Firefox managed by Home Manager:
-* Arkenfox-lite privacy/telemetry hardening (logins preserved)
-* Performance: Webrender + VAAPI + HTTP/3
-* Gruvbox-dark, compact UI via userChrome.css
-* Declarative extensions (Sidebery)
-* Native sidebar (always-visible) + Sidebery tab tree
-* Profile lives as a plain directory (/home/ivali/.mozilla/firefox/ivali)
-on the /home btrfs subvolume, so sessions persist across rebuilds.
+Stock Firefox, installed by Home Manager with no customization.
+Settings, extensions and bookmarks come from Firefox Sync. Home Manager
+manages no profile, so Firefox keeps its own profile (where the Sync
+sign-in lives). Guarded by the stock-closure flake check.
 Ownership
 ---------
 programs.firefox (Home Manager)

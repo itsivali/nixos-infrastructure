@@ -318,7 +318,11 @@ start_logging() {
 # ── Prompting ────────────────────────────────────────────────────────────────
 # Reads straight from /dev/tty so prompts keep working when stdin is a pipe
 # (`curl ... | bash`) and so they never land in the log file.
-interactive() { [[ "$YES" != "true" && -r /dev/tty ]]; }
+# Opening /dev/tty is the only reliable test: `-r /dev/tty` checks
+# permissions on the device node and passes even with no controlling terminal
+# (setsid, an agent's `!` shell, CI), where the open then fails with ENXIO
+# and `set -e` kills the run.
+interactive() { [[ "$YES" != "true" ]] && { : < /dev/tty; } 2>/dev/null; }
 
 ask() { # ask <varname> <prompt>
   local __var="$1" __prompt="$2" __reply=""
@@ -350,6 +354,23 @@ run_logged() {
   else
     "$@"
   fi
+}
+
+# Run a nix build whose stdout the caller captures. `--log-format bar` keeps
+# the progress bar on the terminal even though stderr is teed; on failure the
+# colour-stripped error section is appended to the install log, so a failed
+# run can be diagnosed from the log alone.
+nix_build_logged() {
+  local errfile rc=0
+  errfile="$(mktemp)"
+  "$@" --log-format bar 2> >(tee "$errfile" >&2) || rc=$?
+  wait "$!" 2>/dev/null || true
+  if ((rc != 0)) && [[ -n "$LOG_FILE" ]]; then
+    sed -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' -e $'s/.*\r//' "$errfile" \
+      | grep -E -A12 '^error' >> "$LOG_FILE" 2>/dev/null || true
+  fi
+  rm -f "$errfile"
+  return "$rc"
 }
 
 # ── Step: Validate environment ───────────────────────────────────────────────
@@ -985,6 +1006,11 @@ detect_hardware() {
   fi
 
   install -Dm0644 "$hw_src" "$dst"
+  # nixos-generate-config output is not nixpkgs-fmt clean; format it so the
+  # formatting gate (and the pre-commit hook) does not flag a generated file.
+  # Best effort: the content is unchanged either way.
+  ( cd "$REPO_DIR" && nix fmt -- "$dst" ) >/dev/null 2>&1 \
+    || note "Could not format $dst — run 'nix fmt' before committing"
   log "Hardware config written to $dst"
 }
 
@@ -1031,7 +1057,13 @@ setup_age_key() {
     note "Source: --age-key-file ${AGE_KEY_FILE}"
     [[ -f "$AGE_KEY_FILE" ]] || die "Age key file not found: $AGE_KEY_FILE"
     mkdir -p "$key_dir"
-    cp "$AGE_KEY_FILE" "$key_file"
+    # A re-run often points --age-key-file at the installed key itself;
+    # `cp` refuses to copy a file onto itself and `set -e` would end the run.
+    if [[ "$AGE_KEY_FILE" -ef "$key_file" ]]; then
+      note "Age key file is already the installed key — nothing to copy"
+    else
+      cp "$AGE_KEY_FILE" "$key_file"
+    fi
   elif [[ -n "${AGE_KEY:-}" ]]; then
     note "Source: AGE_KEY env var"
     mkdir -p "$key_dir"
@@ -1437,6 +1469,12 @@ check_nix_format() {
 check_architecture() {
   section "Running architecture linter"
   local checker="/tmp/check-architecture-install-bin"
+  # A fresh system has no Go until the first switch; that is a skipped check,
+  # not an architecture violation.
+  if ! command -v go >/dev/null 2>&1; then
+    note "Go not installed yet — skipped (run ./ci/check-architecture after the switch)"
+    return
+  fi
   if ( cd "$REPO_DIR" && go build -o "$checker" ./cmd/check-architecture/ && "$checker" ) >/dev/null 2>&1; then
     log "Architecture validation passed"
   else
@@ -1457,9 +1495,9 @@ build_system() {
   local hint="Re-run with full logs:
   cd ${REPO_DIR} && nix build -L ${attr}"
 
-  # stderr is left on the terminal so the build progress stays visible.
+  # Progress stays on the terminal; errors are also copied to the log.
   if [[ "$NIX_USER_TRUSTED" == "true" ]]; then
-    BUILT_TOPLEVEL=$( cd "$REPO_DIR" && nix build --no-link --print-out-paths "$attr" ) \
+    BUILT_TOPLEVEL=$( cd "$REPO_DIR" && nix_build_logged nix build --no-link --print-out-paths "$attr" ) \
       || die "Build failed. ${hint}"
     log "Built: ${BUILT_TOPLEVEL}"
     return
@@ -1477,7 +1515,7 @@ build_system() {
   # not depend on nix being on sudo's secure_path.
   local nix_bin
   nix_bin="$(type -P nix || echo /run/current-system/sw/bin/nix)"
-  if BUILT_TOPLEVEL=$( cd "$REPO_DIR" && sudo -H "$nix_bin" \
+  if BUILT_TOPLEVEL=$( cd "$REPO_DIR" && nix_build_logged sudo -H "$nix_bin" \
     --extra-experimental-features "$NIX_FEATURES" \
     "${NIX_TUNE_OPTS_PRIV[@]}" \
     build --no-link --print-out-paths "$attr" ); then
@@ -1488,7 +1526,7 @@ build_system() {
   # Never let the privileged shortcut be the reason an install fails: fall
   # back to an unprivileged build at Nix's default parallelism.
   warn "Privileged build failed — retrying unprivileged (default download parallelism)"
-  BUILT_TOPLEVEL=$( cd "$REPO_DIR" && nix build --no-link --print-out-paths "$attr" ) \
+  BUILT_TOPLEVEL=$( cd "$REPO_DIR" && nix_build_logged nix build --no-link --print-out-paths "$attr" ) \
     || die "Build failed. ${hint}"
   log "Built: ${BUILT_TOPLEVEL}"
 }

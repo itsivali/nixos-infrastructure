@@ -22,7 +22,7 @@
 #   - nix.nix        — Nix dev tools (alejandra, nixd, nil)
 #
 #   Platform Engineering:
-#   - devops.nix     — IaC + K8s + Helm + Ansible + Vault + Consul + ArgoCD
+#   - devops.nix     — IaC + K8s + Helm + Vault + Consul + ArgoCD
 #   - databases.nix  — Local dev databases (PostgreSQL + Valkey)
 #
 #   Developer Experience:

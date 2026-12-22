@@ -324,6 +324,61 @@
               touch $out
             '';
 
+        # Alert email goes through Resend SMTP (services/msmtp) to
+        # fleet.notifications.email. Resend only accepts its verified sender
+        # in From, so msmtp rewrites the header. The API key is a SOPS
+        # secret read at send time, never a literal in the config. Resend
+        # switches on by itself once resend_api_key exists in
+        # secrets/smtp.yaml; until then msmtp stays unconfigured.
+        # Evaluation-only.
+        notifications-email =
+          let
+            base = nixosConfigurations.prague.config;
+            on = (nixosConfigurations.prague.extendModules {
+              modules = [{ fleet.notifications.resend.enable = lib.mkForce true; }];
+            }).config;
+            acct = on.programs.msmtp.accounts.default or { };
+            keyPath = on.sops.secrets.resend_api_key.path or "";
+            keyInSops = lib.hasInfix "resend_api_key:" (builtins.readFile ./secrets/smtp.yaml);
+            am = on.services.prometheus.alertmanager.configuration.global;
+            amTo = lib.unique (lib.concatMap (r: map (e: e.to) (r.email_configs or [ ]))
+              on.services.prometheus.alertmanager.configuration.receivers);
+            failures =
+              lib.optional (base.fleet.notifications.email != "itsivali@gmail.com") "recipient is ${base.fleet.notifications.email}, expected itsivali@gmail.com"
+              ++ lib.optional ((base.environment.etc."ivali/notify-to".text or "") != "itsivali@gmail.com\n") "/etc/ivali/notify-to does not declare the recipient"
+              ++ lib.optional (base.fleet.notifications.resend.enable != keyInSops) "resend.enable does not follow the key's presence in secrets/smtp.yaml"
+              ++ lib.optional (!keyInSops && base.programs.msmtp.enable) "msmtp configured without a Resend API key"
+              ++ lib.optional (!on.programs.msmtp.enable || !on.programs.msmtp.setSendmail) "msmtp/sendmail not enabled with Resend on"
+              ++ lib.optional ((acct.host or "") != "smtp.resend.com") "SMTP host is not smtp.resend.com"
+              ++ lib.optional ((acct.port or 0) != 465 || (acct.tls_starttls or true) != false) "Resend must use implicit TLS on 465"
+              ++ lib.optional ((acct.user or "") != "resend") "SMTP user must be resend"
+              ++ lib.optional ((acct.from or "") != "onboarding@resend.dev") "sender is not onboarding@resend.dev"
+              ++ lib.optional ((acct.set_from_header or "") != "on") "From header is not rewritten to the Resend sender"
+              ++ lib.optional (acct ? password) "SMTP password is a literal in the config"
+              ++ lib.optional (keyPath == "" || !lib.hasInfix keyPath (acct.passwordeval or "")) "passwordeval does not read the SOPS resend_api_key"
+              ++ lib.optional ((on.sops.secrets.resend_api_key.sopsFile or null) != ./secrets/smtp.yaml) "resend_api_key is not from secrets/smtp.yaml"
+              # Alertmanager is the second email sender: same relay, same key
+              # (handed over with LoadCredential), same recipient.
+              ++ lib.optional ((am.smtp_smarthost or "") != "smtp.resend.com:465") "alertmanager does not send through smtp.resend.com:465"
+              ++ lib.optional ((am.smtp_from or "") != "onboarding@resend.dev") "alertmanager sender is not onboarding@resend.dev"
+              ++ lib.optional ((am.smtp_auth_username or "") != "resend") "alertmanager SMTP user is not resend"
+              ++ lib.optional ((am.smtp_auth_password_file or "") != "/run/credentials/alertmanager.service/resend_api_key") "alertmanager does not read the key from its systemd credential"
+              ++ lib.optional (!builtins.elem "resend_api_key:${keyPath}" (lib.toList (on.systemd.services.alertmanager.serviceConfig.LoadCredential or [ ]))) "alertmanager lacks LoadCredential for resend_api_key"
+              ++ lib.optional (amTo != [ base.fleet.notifications.email ]) "alertmanager recipients ${builtins.toJSON amTo} != fleet.notifications.email";
+          in
+          if failures == [ ] then
+            pkgs.runCommand "notifications-email" { } "touch $out"
+          else
+            throw "notifications-email: ${builtins.concatStringsSep "; " failures}";
+
+        notify-recipient =
+          pkgs.runCommand "notify-recipient"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused ]; }
+            ''
+              bash ${./tests/notify-recipient.sh} ${./scripts/notify.sh}
+              touch $out
+            '';
+
         # GitOps privilege boundary (scripts/gitops-activate.sh). The
         # reconciler is unprivileged and must not depend on sudo (it ran with
         # NoNewPrivileges and no sudo on PATH, so activation always failed),

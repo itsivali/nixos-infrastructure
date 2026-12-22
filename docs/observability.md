@@ -1888,3 +1888,29 @@ The system remains operational even when any individual observability component 
 
 That property is a core part of the `nixos-infrastructure` reliability model.
 
+
+## Alert email (Resend)
+
+All alert email goes through one relay: Resend SMTP (`smtp.resend.com:465`,
+implicit TLS, user `resend`). There are two senders:
+
+| Sender | Path | Key |
+|---|---|---|
+| `scripts/notify.sh` (GitOps reconciler, deployment health, token rotation) | `sendmail` → msmtp (`services/msmtp`) | `/run/secrets/resend_api_key`, read at send time |
+| Alertmanager | its own SMTP client | the same secret, handed over as a systemd credential (`LoadCredential`) |
+
+- **From:** `onboarding@resend.dev` (`fleet.notifications.resend.from`). msmtp rewrites
+  the header, because Resend rejects any other sender. This shared sender only
+  delivers to the address the Resend account is registered with.
+- **To:** `itsivali@gmail.com` (`fleet.notifications.email`, written to
+  `/etc/ivali/notify-to`; `NOTIFY_TO` overrides it for one call).
+- **Activation:** `fleet.notifications.resend.enable` turns on by itself when
+  `resend_api_key` exists in `secrets/smtp.yaml`. Until then sendmail is not
+  installed, notify.sh skips email, and evaluation prints a warning.
+- **Add the key** (operator, in your own terminal):
+  `sops secrets/smtp.yaml`, then add `resend_api_key: re_…`. Commit it through `ivali flow`.
+- **Test after deploying:**
+  `echo test | ./scripts/notify.sh "Resend test from prague"`, then check
+  `journalctl -t msmtp -n 5`.
+- The `notifications-email` and `notify-recipient` flake checks enforce the relay,
+  the sender, the key handling and the recipient.

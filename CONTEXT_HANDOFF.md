@@ -88,8 +88,10 @@ goes in sequential MRs through `ivali flow`.
    over the body plus a nonce for replay protection; review
    `nix.settings.trusted-users` (the gitlab-runner) and the operator's sudo
    policy (`ivali ALL` plus NOPASSWD nixos-rebuild).
-7. Notifications: msmtp has no account (`sendmail: account default not
-   found`), so the reconciler's email alerts never send.
+7. Alert email: Resend relay implemented (issue #93; docs/observability.md
+   "Alert email"), sending from onboarding@resend.dev to itsivali@gmail.com.
+   **Operator:** add `resend_api_key` with `sops secrets/smtp.yaml`; email
+   switches on by itself in the next deploy.
 8. Observed once: PID 1 D-Bus queries timed out for several minutes.
    `nixos-exporter` restarts and leaves stray `socat` processes in its
    cgroup.

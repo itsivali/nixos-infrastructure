@@ -22,6 +22,12 @@
 
 let
   cfg = config.ivali.observability;
+
+  # Alert email shares the Resend relay and key with notify.sh
+  # (services/msmtp). systemd hands the root-owned SOPS secret to the
+  # alertmanager unit as a credential.
+  resend = config.fleet.notifications.resend;
+  resendCredential = "/run/credentials/alertmanager.service/resend_api_key";
   alertmanagerPort = 9093;
 in
 {
@@ -30,36 +36,36 @@ in
 
     smtpSmarthost = lib.mkOption {
       type = lib.types.str;
-      default = "smtp.office365.com:587";
-      description = "SMTP server address for sending alerts";
+      default = "smtp.resend.com:465";
+      description = "SMTP server address for sending alerts (Resend, implicit TLS)";
     };
 
     smtpFrom = lib.mkOption {
       type = lib.types.str;
-      # Fix: Microsoft 365 (smtp.office365.com) rejects a From address that is
-      # not the authenticated mailbox. The default previously used the Tailnet
-      # pseudo-domain (gitops@codlet-trench.ts.net), which Office365 rejects,
-      # so no alert emails were ever delivered. The authenticated Outlook
-      # mailbox (itsivali@outlook.com) is the only usable sender.
-      default = "itsivali@outlook.com";
-      description = "Sender email address for alerts (must match the authenticated Office365 mailbox)";
+      # Resend accepts only a sender it has verified for the account (see
+      # fleet.notifications.resend.from).
+      default = resend.from;
+      defaultText = lib.literalExpression "config.fleet.notifications.resend.from";
+      description = "Sender email address for alerts";
     };
 
     smtpAuthUsername = lib.mkOption {
       type = lib.types.str;
-      default = "";
+      default = "resend";
       description = "SMTP authentication username";
     };
 
     smtpAuthPasswordFile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = "SOPS-encrypted file containing SMTP password";
+      default = if resend.enable then resendCredential else null;
+      defaultText = lib.literalExpression "the resend_api_key systemd credential when Resend is enabled";
+      description = "File containing the SMTP password (read by Alertmanager at startup)";
     };
 
     emailTo = lib.mkOption {
       type = lib.types.str;
-      default = "itsivali@outlook.com";
+      default = config.fleet.notifications.email;
+      defaultText = lib.literalExpression "config.fleet.notifications.email";
       description = "Recipient email address for alerts";
     };
 
@@ -88,6 +94,10 @@ in
       hasSmtpAuth = alertCfg.smtpAuthPasswordFile != null;
     in
     {
+      systemd.services.alertmanager.serviceConfig.LoadCredential =
+        lib.mkIf (resend.enable && alertCfg.smtpAuthPasswordFile == resendCredential)
+          [ "resend_api_key:${config.sops.secrets.resend_api_key.path}" ];
+
       services.prometheus.alertmanager = {
         enable = true;
         listenAddress = "127.0.0.1";

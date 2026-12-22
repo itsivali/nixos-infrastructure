@@ -67,11 +67,10 @@ goes in sequential MRs through `ivali flow`.
    and `ivali updates apply` (internal/updates) are implemented, and the fork
    page is in itsivali/caelestia-shell PR #1. The flake input pin is bumped
    once that PR merges; the `caelestia-no-arch` check stays RED until then.
-3. `ivali flow start` and `ivali flow run` force `--implement` when stdin is
-   not a TTY (`internal/commands/flow.go`, `if f.aiMode { implement = true
-   }`) and spawn opencode, then fall back to `kilo` and `agy`. Until that is
-   fixed, prepend stub `opencode`, `kilo` and `agy` scripts that exit 1 to
-   PATH.
+3. Fixed (issue #95): `ivali flow start` and `ivali flow run` no longer
+   spawn opencode, kilo or agy without a TTY unless `--implement` is given
+   explicitly (`implementWanted` in internal/commands/flow.go). The PATH
+   stubs are no longer needed once this is deployed.
 4. `ivali desktop` and `internal/platform/health/desktop.go` check for
    gnome-shell and GNOME's lock screen. Rewrite them for Hyprland, Caelestia
    and the polkit agent, and remove `ivali remote` (its helper

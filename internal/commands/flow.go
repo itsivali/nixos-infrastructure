@@ -280,6 +280,21 @@ func gitCommit(repoDir, msg string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// implementWanted decides whether a flow command spawns an AI agent to write
+// the code. An explicit --implement / --implement=false always wins. Without
+// a TTY the caller is an AI agent or CI, and spawning a second agent on its
+// behalf is never wanted, so the answer is no. Interactively the command's
+// own flag default applies (off for start, on for run).
+func implementWanted(flagChanged, flagValue, aiMode bool) bool {
+	if flagChanged {
+		return flagValue
+	}
+	if aiMode {
+		return false
+	}
+	return flagValue
+}
+
 // runAITool tries opencode first, then falls back to kilocode, then antigravity.
 // All tools receive the same prompt and run in repoDir.
 // Returns the tool name used and any error.
@@ -614,7 +629,8 @@ Every step is guided: the CLI walks you through issue → branch → validate
 → commit → push → MR → CI → merge → deploy, prompting for confirmation
 at each gate.
 
-When stdin is not a terminal (e.g., LLM or CI), all prompts are auto-accepted.
+When stdin is not a terminal (e.g., LLM or CI), all prompts are auto-accepted,
+but no AI agent is spawned unless --implement is given explicitly.
 The AI makes file changes, then calls ivali flow to commit and push.
 
 Routes:
@@ -680,14 +696,11 @@ Examples:
   ivali flow start feature "add nginx" --implement    # AI writes the code`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			aiMode := false
-			implement, _ := cmd.Flags().GetBool("implement")
 			f := newFlowCtx(a, aiMode)
 			f.header("Flow Start")
 
-			// AI mode: auto-implement
-			if f.aiMode {
-				implement = true
-			}
+			flagValue, _ := cmd.Flags().GetBool("implement")
+			implement := implementWanted(cmd.Flags().Changed("implement"), flagValue, f.aiMode)
 
 			// ── Step 1: Change type ──────────────────────────────────────
 			changeType := ""
@@ -2319,15 +2332,13 @@ Examples:
   ivali flow run feature "add notion enhanced to panel"
   ivali flow run bugfix "fix zsh completions"
   ivali flow run feature "add firewall module"             # interactive
-  ivali flow run feature "desc" --no-implement              # skip AI`,
+  ivali flow run feature "desc" --implement=false           # skip AI`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			aiMode := false
 			f := newFlowCtx(a, aiMode)
 			f.header("Flow Run")
 
-			if f.aiMode {
-				implement = true
-			}
+			implement = implementWanted(cmd.Flags().Changed("implement"), implement, f.aiMode)
 
 			// ── Step 0: Gather inputs ──────────────────────────────────
 			changeType := ""

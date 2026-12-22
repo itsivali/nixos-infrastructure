@@ -88,8 +88,10 @@ goes in sequential MRs through `ivali flow`.
    policy (`ivali ALL` plus NOPASSWD nixos-rebuild).
 7. Alert email: Resend relay implemented (issue #93; docs/observability.md
    "Alert email"), sending from onboarding@resend.dev to itsivali@gmail.com.
-   **Operator:** add `resend_api_key` with `sops secrets/smtp.yaml`; email
-   switches on by itself in the next deploy.
+   The key is in SOPS (#97) and rotates monthly (resend-key-rotate.timer).
+   The first key was pasted into a chat, so run one rotation right after
+   the first boot of this generation: `sudo systemctl start
+   resend-key-rotate`.
 8. Observed once: PID 1 D-Bus queries timed out for several minutes.
    `nixos-exporter` restarts and leaves stray `socat` processes in its
    cgroup.

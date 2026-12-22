@@ -1907,8 +1907,20 @@ implicit TLS, user `resend`). There are two senders:
 - **Activation:** `fleet.notifications.resend.enable` turns on by itself when
   `resend_api_key` exists in `secrets/smtp.yaml`. Until then sendmail is not
   installed, notify.sh skips email, and evaluation prints a warning.
-- **Add the key** (operator, in your own terminal):
-  `sops secrets/smtp.yaml`, then add `resend_api_key: re_…`. Commit it through `ivali flow`.
+- **Key:** `resend_api_key` in `secrets/smtp.yaml` (added 2026-12-22, issue #97). It
+  is a full-access key, which self-rotation needs.
+- **Rotation:** `resend-key-rotate.timer` runs monthly
+  (`scripts/resend-key-rotate.sh`, as the operator). Each run:
+  1. Verifies the current key.
+  2. Deletes the key the previous rotation replaced.
+  3. Creates and verifies a new key.
+  4. Re-encrypts `resend_api_key`, `resend_api_key_id` and `resend_api_key_previous_id` in a
+     dedicated worktree and pushes to the GitOps branch. The reconciler deploys it.
+
+  If a step fails, the new key is deleted again and the current key stays in use.
+  The replaced key is deleted one rotation later, so there is no outage. Run it
+  once by hand with `sudo systemctl start resend-key-rotate`, and follow it with
+  `journalctl -fu resend-key-rotate`.
 - **Test after deploying:**
   `echo test | ./scripts/notify.sh "Resend test from prague"`, then check
   `journalctl -t msmtp -n 5`.

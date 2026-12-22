@@ -192,10 +192,12 @@ Restart only the shell with `systemctl --user restart caelestia-shell`.
 
 ## 10. GitOps and the desktop
 
-`scripts/gitops-reconcile.sh` activates a merged revision with
-`nixos-rebuild switch`. The exception is a revision that changes the
+`scripts/gitops-reconcile.sh` builds a merged revision as the unprivileged
+`ivali` user. It then asks the root `gitops-activate` service to activate it,
+by writing `/var/lib/gitops/activate/request.json`; the reconciler never runs
+`sudo`. The default mode is `switch`. The exception is a revision that changes the
 resolved `display-manager.service` unit or the installed wayland sessions:
-that one is staged with `nixos-rebuild boot` (deploy state `staged`), and the
+that one is staged with `boot` instead (deploy state `staged`), and the
 reconciler sends a "Reboot to finish update" notification. This prevents a
 merge from swapping the login stack under a live session. The
 `gitops-activation-mode` check tests the rule.

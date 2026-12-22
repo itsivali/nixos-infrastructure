@@ -35,6 +35,11 @@ let
 
           scripts/gitops-reconcile.sh
       '';
+
+  # The privileged half: validates an activation request and runs
+  # switch-to-configuration as root (scripts/gitops-activate.sh).
+  activateScript = ../scripts/gitops-activate.sh;
+  activateDir = "/var/lib/gitops/activate";
 in
 {
   ##########################################################################
@@ -78,6 +83,9 @@ in
     # acquisition ("exec 9> /run/deploy.lock") fails on every run.
     systemd.tmpfiles.rules = [
       "f /run/deploy.lock 0660 ivali users -"
+      # Request/result exchange between the reconciler (writes requests)
+      # and gitops-activate (root; writes results).
+      "d ${activateDir} 0755 ivali users -"
     ];
 
     systemd.services.gitops-reconciler = {
@@ -100,7 +108,6 @@ in
         findutils
         util-linux # flock (deploy lock)
         inetutils # hostname (notify.sh)
-        nixos-rebuild # activation step
         msmtp # sendmail (notify.sh email)
         openssh # ssh transport for git fetch/pull over git@gitlab.com
         python3 # update-go-hashes.sh discovers buildGoModule packages via python
@@ -202,17 +209,54 @@ in
         LockPersonality = true;
         UMask = "0077";
 
-        # NOTE: hardening intentionally minimal — this unit performs full
-        # system switches, so broad filesystem/namespace access is required.
+        # NOTE: hardening intentionally minimal — this unit builds full
+        # systems (nix daemon access, the checkout under /var/lib/gitops).
         # Verified end-to-end: the loop reaches the local checkout and emits
         # Telegram + Outlook notifications on every successful deploy.
 
-        # Treat a notified failure (exit 1) as success so a failed deploy
-        # (already reported via notify.sh) never blocks `nixos-rebuild
-        # switch` with exit 4. The timer keeps firing regardless; failure
-        # visibility is provided by the state file the reconciler writes
-        # (last-deploy.json with state=failed) and by the email notifications.
-        SuccessExitStatus = "1";
+        # A failed deploy fails this unit, so it shows in `systemctl
+        # --failed`. It used to be masked (SuccessExitStatus=1) on the
+        # assumption that the state file and email made failures visible;
+        # on prague neither did (no last-deploy.json, msmtp unconfigured),
+        # so every failed run looked successful. Activation now runs in
+        # gitops-activate, so this unit is never mid-switch when it fails.
+      };
+    };
+
+    ########################################################################
+    ## ACTIVATION (root, started by the request file)
+    ########################################################################
+    # The reconciler is unprivileged and cannot sudo (NoNewPrivileges); it
+    # writes ${activateDir}/request.json and this root unit validates it
+    # (only a prague system closure, switch|boot|rollback, full commit SHA)
+    # and activates it, then writes result.json for the reconciler.
+
+    systemd.paths.gitops-activate = {
+      description = "GitOps activation request watcher";
+      wantedBy = [ "paths.target" ];
+      pathConfig = {
+        PathExists = "${activateDir}/request.json";
+        Unit = "gitops-activate.service";
+      };
+    };
+
+    systemd.services.gitops-activate = {
+      description = "GitOps activation (privileged switch-to-configuration)";
+      path = with pkgs; [ bash coreutils jq nix util-linux inetutils ];
+      environment = {
+        HOST_NAME = config.networking.hostName;
+        GITOPS_ACTIVATE_DIR = activateDir;
+      };
+      # Activating restarts units; this one must not restart itself mid-run.
+      restartIfChanged = false;
+      serviceConfig = {
+        Type = "oneshot";
+        User = "root";
+        ExecStart = "${pkgs.bash}/bin/bash ${activateScript}";
+        StandardOutput = "journal";
+        StandardError = "journal";
+        SyslogIdentifier = "gitops-activate";
+        TimeoutStartSec = "1800s";
       };
     };
 

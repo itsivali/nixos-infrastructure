@@ -19,7 +19,6 @@ REPO_DIR="/var/lib/gitops"
 SCRIPTS_DIR="${REPO_DIR}/scripts"
 NOTIFY="${SCRIPTS_DIR}/notify.sh"
 HEALTH="${SCRIPTS_DIR}/deployment-health.sh"
-ROLLBACK="${SCRIPTS_DIR}/rollback.sh"
 IVALI="$(command -v ivali 2>/dev/null || echo "${REPO_DIR}/result/bin/ivali")"
 
 HOST="${HOST_NAME:-$(hostname)}"
@@ -113,7 +112,7 @@ write_deploy_state() {
   gen="$(readlink /nix/var/nix/profiles/system 2>/dev/null | sed -E 's/.*system-([0-9]+)-link.*/\1/' || echo 0)"
   local duration=$(( SECONDS - GLOBAL_START ))
 
-  local state_dir="/var/lib/deployment"
+  local state_dir="${DEPLOY_STATE_DIR:-/var/lib/deployment}"
   mkdir -p "$state_dir/history" 2>/dev/null || return 0
 
   # Build JSON with jq if available, else use printf
@@ -152,7 +151,7 @@ write_deploy_state() {
 # "staged" deploy (installed with `nixos-rebuild boot`, active after the
 # next reboot) counts: re-staging it every cycle would only re-notify.
 gitops_deployed_sha() {
-  local state_file="${1:-/var/lib/deployment/last-deploy.json}"
+  local state_file="${1:-${DEPLOY_STATE_DIR:-/var/lib/deployment}/last-deploy.json}"
   [[ -f "$state_file" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   jq -r 'select(.state == "complete" or .state == "staged") | .commit_sha // empty' "$state_file" 2>/dev/null || true
@@ -213,6 +212,48 @@ gitops_deploy_needed() {
   [[ "$local_sha" != "$remote" ]] && return 0
   [[ "$deployed" != "$remote" ]] && return 0
   return 1
+}
+
+# The reconciler is unprivileged (User=ivali, NoNewPrivileges=true): it never
+# calls sudo. Activation goes through the root-owned gitops-activate service
+# (scripts/gitops-activate.sh), started by gitops-activate.path when a
+# request appears. Args: <toplevel> <switch|boot|rollback> <full commit sha>
+gitops_activation_request() {
+  jq -n --arg t "$1" --arg m "$2" --arg c "$3" '{toplevel: $t, mode: $m, commit: $c}'
+}
+
+# Write a request and wait for the activator's result for that commit and
+# mode. Returns 0 only on status "ok". Args as gitops_activation_request.
+gitops_request_activation() {
+  local toplevel="$1" mode="$2" commit="$3"
+  local dir="${GITOPS_ACTIVATE_DIR:-/var/lib/gitops/activate}"
+  local timeout="${GITOPS_ACTIVATE_TIMEOUT:-1800}"
+  local result="${dir}/result.json" tmp waited=0 status=""
+
+  mkdir -p "$dir"
+  rm -f "$result"
+  tmp="$(mktemp "${dir}/.request.XXXXXX")"
+  gitops_activation_request "$toplevel" "$mode" "$commit" > "$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "${dir}/request.json"
+
+  while (( waited < timeout )); do
+    if [[ -f "$result" ]]; then
+      status="$(jq -r --arg c "$commit" --arg m "$mode" \
+        'select(.commit == $c and .mode == $m) | .status' "$result" 2>/dev/null || true)"
+      [[ -n "$status" ]] && break
+      if [[ "$(jq -r '.status' "$result" 2>/dev/null)" == "rejected" ]]; then
+        status=rejected
+        break
+      fi
+    fi
+    sleep 2
+    waited=$(( waited + 2 ))
+  done
+
+  [[ -n "$status" ]] || { log "Activation (${mode}) timed out after ${timeout}s"; return 1; }
+  log "Activation (${mode}) result: ${status} $(jq -r '.error // empty' "$result" 2>/dev/null)"
+  [[ "$status" == "ok" ]]
 }
 
 ###########################################################################
@@ -498,24 +539,28 @@ if [[ "$ACTIVATION" == "boot" ]]; then
   # The login stack changes: stage the generation for the next boot instead
   # of swapping the display manager under the running session. Nothing on
   # the running system changes, so there is nothing to health-check yet.
-  step "Stage for next boot (sudo nixos-rebuild boot) — display stack changed"
-  if ! sudo nixos-rebuild boot --flake ".#${HOST}" --show-trace; then
-    notify "❌ Staging (nixos-rebuild boot) failed on ${HOST} (${SHORT_SHA})"
-    write_deploy_state "failed" "$SHORT_SHA" "nixos-rebuild boot failed"
+  step "Stage for next boot (gitops-activate boot) — display stack changed"
+  if ! gitops_request_activation "$NEW_TOPLEVEL" boot "$REMOTE"; then
+    notify "❌ Staging (boot) failed on ${HOST} (${SHORT_SHA})"
+    write_deploy_state "failed" "$REMOTE" "boot activation failed"
     step_fail
     exit 1
   fi
   step_ok
   notify_desktop "Reboot to finish update" "${HOST} → ${SHORT_SHA}: the login/desktop stack changed; it activates on the next reboot" normal system-reboot
   notify "🔁 ${HOST}: ${SHORT_SHA} staged for the next boot (display stack changed). Reboot to activate; the previous generation stays in the boot menu."
-  write_deploy_state "staged" "$SHORT_SHA"
+  write_deploy_state "staged" "$REMOTE"
   log "Staged for next boot (${ACTIVATION}); reboot to activate."
   exit 0
 fi
 
-step "Activate (sudo nixos-rebuild switch)"
-if ! sudo nixos-rebuild switch --flake ".#${HOST}" --show-trace; then
+# The exact system to return to if the health gate fails.
+PREVIOUS_TOPLEVEL="$(readlink -f /run/current-system)"
+
+step "Activate (gitops-activate switch)"
+if ! gitops_request_activation "$NEW_TOPLEVEL" switch "$REMOTE"; then
   notify "❌ Activation failed on ${HOST} (${SHORT_SHA})"
+  write_deploy_state "failed" "$REMOTE" "switch activation failed"
   step_fail
   exit 1
 fi
@@ -560,9 +605,13 @@ if ! "$health_passed"; then
   log "${health_output}"
   notify "🚨 Health check FAILED on ${HOST} — rolling back"
   notify_desktop "GitOps deploy failed" "${HOST} → ${SHORT_SHA}: health check failed, rolling back" critical dialog-error
-  write_deploy_state "failed" "$SHORT_SHA" "health check failed"
-  log "Initiating rollback..."
-  "$ROLLBACK"
+  write_deploy_state "failed" "$REMOTE" "health check failed"
+  log "Rolling back to ${PREVIOUS_TOPLEVEL}..."
+  if gitops_request_activation "$PREVIOUS_TOPLEVEL" rollback "$REMOTE"; then
+    notify "↩️ ${HOST} rolled back to $(basename "$PREVIOUS_TOPLEVEL")"
+  else
+    notify "🚨 Rollback FAILED on ${HOST} — manual recovery needed (docs/DESKTOP.md Recovery)"
+  fi
   step_fail
   exit 1
 fi
@@ -594,6 +643,6 @@ Files touched
 ─────────────
 ${CHANGED_FILES}"
 
-write_deploy_state "complete" "$SHORT_SHA"
+write_deploy_state "complete" "$REMOTE"
 
 log "Reconciliation complete (${TOTAL_ELAPSED}s)."

@@ -89,8 +89,8 @@ goes in sequential MRs through `ivali flow`.
 6. Spec §11.2 review (2026-12-22): findings are in ARCHITECTURE_PROGRESS.md §29.
    #1 gitlab-runner trusted-users: fixed (#99). #2 and #3: fixed (#100); the
    Go engine delegates to the GitOps reconciler and rollback.sh, and
-   rebuild.sh takes the deploy lock. #5 (API request integrity) is in
-   progress. #4 (NOPASSWD nixos-rebuild):
+   rebuild.sh takes the deploy lock. #5: fixed (#101); signature v2 with a
+   body hash and nonce, peer-keyed rate limiting, REPO_DIR honoured. #4 (NOPASSWD nixos-rebuild):
    kept by operator decision.
 7. Alert email: Resend relay implemented (issue #93; docs/observability.md
    "Alert email"), sending from onboarding@resend.dev to itsivali@gmail.com.

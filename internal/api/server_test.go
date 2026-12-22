@@ -8,10 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1120,8 +1122,9 @@ func TestExtractServiceName_NotInAllowlist(t *testing.T) {
 
 const testHMACSecret = "test-hmac-secret-value"
 
-// signRequest adds the HMAC-SHA256 X-Request-Timestamp / X-Request-Signature
-// headers to req using the shared secret.
+// signRequest signs req the way a client must (signature contract v2):
+// HMAC-SHA256 over METHOD, path, timestamp, nonce and the hex SHA-256 of the
+// body, sent as X-Request-Timestamp / X-Request-Nonce / X-Request-Signature.
 func signRequest(t *testing.T, req *http.Request, secret string) {
 	t.Helper()
 	ts := req.Header.Get("X-Request-Timestamp")
@@ -1129,10 +1132,92 @@ func signRequest(t *testing.T, req *http.Request, secret string) {
 		ts = strconv.FormatInt(time.Now().Unix(), 10)
 		req.Header.Set("X-Request-Timestamp", ts)
 	}
-	canonical := fmt.Sprintf("%s\n%s\n%s", req.Method, req.URL.Path, ts)
+	nonce := req.Header.Get("X-Request-Nonce")
+	if nonce == "" {
+		nonce = fmt.Sprintf("nonce-%d-%d", time.Now().UnixNano(), testNonceSeq.Add(1))
+		req.Header.Set("X-Request-Nonce", nonce)
+	}
+	var body []byte
+	if req.Body != nil {
+		body, _ = io.ReadAll(req.Body)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	bodyHash := sha256.Sum256(body)
+	canonical := fmt.Sprintf("%s\n%s\n%s\n%s\n%s", req.Method, req.URL.Path, ts, nonce, hex.EncodeToString(bodyHash[:]))
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write([]byte(canonical))
 	req.Header.Set("X-Request-Signature", hex.EncodeToString(mac.Sum(nil)))
+}
+
+var testNonceSeq atomic.Int64
+
+func TestVerifyRequestSignature_TamperedBody(t *testing.T) {
+	s := &Server{hmacSecret: testHMACSecret}
+	req := httptest.NewRequest(http.MethodPost, "/api/rollback", bytes.NewReader([]byte(`{"generation":5}`)))
+	signRequest(t, req, testHMACSecret)
+	// Same signed headers, different body.
+	req.Body = io.NopCloser(bytes.NewReader([]byte(`{"generation":1}`)))
+	if err := s.verifyRequestSignature(req); err == nil {
+		t.Fatal("a request whose body changed after signing was accepted")
+	}
+}
+
+func TestVerifyRequestSignature_ReplayRejected(t *testing.T) {
+	s := &Server{hmacSecret: testHMACSecret}
+	first := httptest.NewRequest(http.MethodPost, "/api/deploy", bytes.NewReader([]byte("{}")))
+	signRequest(t, first, testHMACSecret)
+	replay := httptest.NewRequest(http.MethodPost, "/api/deploy", bytes.NewReader([]byte("{}")))
+	for _, h := range []string{"X-Request-Timestamp", "X-Request-Nonce", "X-Request-Signature"} {
+		replay.Header.Set(h, first.Header.Get(h))
+	}
+	if err := s.verifyRequestSignature(first); err != nil {
+		t.Fatalf("first request rejected: %v", err)
+	}
+	if err := s.verifyRequestSignature(replay); err == nil {
+		t.Fatal("an identical replay of a signed request was accepted")
+	}
+}
+
+func TestVerifyRequestSignature_MissingNonce(t *testing.T) {
+	s := &Server{hmacSecret: testHMACSecret}
+	req := httptest.NewRequest(http.MethodPost, "/api/deploy", nil)
+	signRequest(t, req, testHMACSecret)
+	req.Header.Del("X-Request-Nonce")
+	if err := s.verifyRequestSignature(req); err == nil {
+		t.Fatal("a request without a nonce was accepted")
+	}
+}
+
+func TestVerifyRequestSignature_BodyStillReadable(t *testing.T) {
+	s := &Server{hmacSecret: testHMACSecret}
+	req := httptest.NewRequest(http.MethodPost, "/api/deploy", bytes.NewReader([]byte(`{"actor":"x"}`)))
+	signRequest(t, req, testHMACSecret)
+	if err := s.verifyRequestSignature(req); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(req.Body)
+	if string(b) != `{"actor":"x"}` {
+		t.Errorf("handler sees body %q after verification", b)
+	}
+}
+
+// The rate limiter keys on the TCP peer. X-Forwarded-For is client-controlled:
+// trusting it lets any caller pick a fresh bucket per request.
+func TestRateLimit_IgnoresForwardedFor(t *testing.T) {
+	s := &Server{rateLimiter: newRateLimiter(1, 1)}
+	handler := s.rateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	codes := []int{}
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+		req.RemoteAddr = "100.64.0.9:5000"
+		req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		codes = append(codes, w.Code)
+	}
+	if codes[1] != http.StatusTooManyRequests {
+		t.Errorf("second request from the same peer with a new X-Forwarded-For got %d, want 429", codes[1])
+	}
 }
 
 func TestVerifyRequestSignature_Valid(t *testing.T) {

@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -27,16 +28,20 @@ Authentication is required by default. Set the API token via:
   - IVALI_API_TOKEN environment variable
   - SOPS secret at /run/secrets/api_token
 
-Mutating endpoints additionally require HMAC-SHA256 request signing. Set the
-HMAC secret via:
+Mutating endpoints additionally require HMAC-SHA256 request signing
+(contract v2): sign "<METHOD>\n<path>\n<unix-ts>\n<nonce>\n<hex sha256(body)>"
+and send X-Request-Timestamp, X-Request-Nonce and X-Request-Signature. Each
+nonce is accepted once within the 5-minute window. The served repository is
+REPO_DIR (else the detected root) and must contain flake.nix. Set the HMAC
+secret via:
   - IVALI_API_HMAC_TOKEN environment variable
   - SOPS secret at /run/secrets/api_hmac_secret
 
 Use --insecure to disable authentication (development only).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repoDir := a.RootDir
-			if repoDir == "" {
-				repoDir = "/home/ivali/nixos-infrastructure"
+			repoDir, err := apiRepoDir(a.RootDir, os.Getenv("REPO_DIR"))
+			if err != nil {
+				return err
 			}
 
 			// Read API token from environment or SOPS secret
@@ -116,4 +121,22 @@ Use --insecure to disable authentication (development only).`,
 func init() {
 	// Register the api command when the app is created
 	// This is called from root.go
+}
+
+// apiRepoDir picks the repository the API serves: REPO_DIR (set by the
+// web UI service) wins over the detected repository root. Either way it
+// must contain flake.nix, so the API never operates on an unrelated
+// directory.
+func apiRepoDir(rootDir, envDir string) (string, error) {
+	dir := envDir
+	if dir == "" {
+		dir = rootDir
+	}
+	if dir == "" {
+		return "", fmt.Errorf("no repository: set REPO_DIR or run inside the repository")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "flake.nix")); err != nil {
+		return "", fmt.Errorf("REPO_DIR %s does not contain flake.nix", dir)
+	}
+	return dir, nil
 }

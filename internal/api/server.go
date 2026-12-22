@@ -1,13 +1,16 @@
 package api
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -36,6 +39,11 @@ type Server struct {
 	allowedOrigins []string
 	rateLimiter    *rateLimiter
 	insecure       bool
+
+	// Nonces of accepted signed requests, kept for the timestamp skew
+	// window so an identical request cannot be replayed.
+	nonceMu sync.Mutex
+	nonces  map[string]int64
 }
 
 // Config holds the API server configuration.
@@ -252,14 +260,19 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 const maxRequestTimestampSkew = 300
 
 // verifyRequestSignature validates the HMAC-SHA256 request signature on
-// mutating requests. The client signs the canonical string
+// mutating requests (contract v2). The client signs the canonical string
 //
-//	<METHOD>\n<path>\n<unix-timestamp>
+//	<METHOD>\n<path>\n<unix-timestamp>\n<nonce>\n<hex(sha256(body))>
 //
 // with the shared HMAC secret and sends:
 //
 //	X-Request-Timestamp: <unix-timestamp>
+//	X-Request-Nonce:     <unique per request>
 //	X-Request-Signature: <hex(hmac-sha256)>
+//
+// The body hash binds the signature to the payload (a captured request
+// cannot be re-sent with a different body); the nonce, remembered for the
+// skew window, rejects identical replays.
 //
 // The Bearer token authorizes the caller's identity; the signature binds
 // that identity to this specific request, preventing cross-endpoint replay.
@@ -270,8 +283,9 @@ func (s *Server) verifyRequestSignature(r *http.Request) error {
 
 	ts := r.Header.Get("X-Request-Timestamp")
 	sig := r.Header.Get("X-Request-Signature")
-	if ts == "" || sig == "" {
-		return fmt.Errorf("missing X-Request-Timestamp or X-Request-Signature")
+	nonce := r.Header.Get("X-Request-Nonce")
+	if ts == "" || sig == "" || nonce == "" {
+		return fmt.Errorf("missing X-Request-Timestamp, X-Request-Nonce or X-Request-Signature")
 	}
 
 	tsInt, err := strconv.ParseInt(ts, 10, 64)
@@ -284,7 +298,20 @@ func (s *Server) verifyRequestSignature(r *http.Request) error {
 		return fmt.Errorf("timestamp outside acceptable skew window")
 	}
 
-	canonical := fmt.Sprintf("%s\n%s\n%s", r.Method, r.URL.Path, ts)
+	var body []byte
+	if r.Body != nil {
+		body, err = io.ReadAll(io.LimitReader(r.Body, maxSignedBodyBytes+1))
+		if err != nil {
+			return fmt.Errorf("reading body: %w", err)
+		}
+		if len(body) > maxSignedBodyBytes {
+			return fmt.Errorf("body too large")
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	bodyHash := sha256.Sum256(body)
+
+	canonical := fmt.Sprintf("%s\n%s\n%s\n%s\n%s", r.Method, r.URL.Path, ts, nonce, hex.EncodeToString(bodyHash[:]))
 	mac := hmac.New(sha256.New, []byte(s.hmacSecret))
 	_, _ = mac.Write([]byte(canonical))
 	expected := hex.EncodeToString(mac.Sum(nil))
@@ -292,7 +319,33 @@ func (s *Server) verifyRequestSignature(r *http.Request) error {
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(expected)) != 1 {
 		return fmt.Errorf("signature mismatch")
 	}
+	if !s.rememberNonce(nonce, now) {
+		return fmt.Errorf("replayed request (nonce already used)")
+	}
 	return nil
+}
+
+// maxSignedBodyBytes bounds the body read for signature verification.
+const maxSignedBodyBytes = 1 << 20
+
+// rememberNonce records a nonce for the skew window. It returns false when
+// the nonce was already used inside the window.
+func (s *Server) rememberNonce(nonce string, now int64) bool {
+	s.nonceMu.Lock()
+	defer s.nonceMu.Unlock()
+	if s.nonces == nil {
+		s.nonces = map[string]int64{}
+	}
+	for n, seen := range s.nonces {
+		if now-seen > 2*maxRequestTimestampSkew {
+			delete(s.nonces, n)
+		}
+	}
+	if _, used := s.nonces[nonce]; used {
+		return false
+	}
+	s.nonces[nonce] = now
+	return true
 }
 
 // auditAuthFailure logs authentication failures
@@ -409,9 +462,10 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// Key on the TCP peer only: X-Forwarded-For is client-controlled.
 		clientIP := r.RemoteAddr
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			clientIP = strings.Split(forwarded, ",")[0]
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			clientIP = host
 		}
 
 		if !s.rateLimiter.allow(clientIP) {

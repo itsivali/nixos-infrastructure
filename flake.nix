@@ -386,12 +386,24 @@
               ++ lib.optional ((am.smtp_auth_username or "") != "resend") "alertmanager SMTP user is not resend"
               ++ lib.optional ((am.smtp_auth_password_file or "") != "/run/credentials/alertmanager.service/resend_api_key") "alertmanager does not read the key from its systemd credential"
               ++ lib.optional (!builtins.elem "resend_api_key:${keyPath}" (lib.toList (on.systemd.services.alertmanager.serviceConfig.LoadCredential or [ ]))) "alertmanager lacks LoadCredential for resend_api_key"
-              ++ lib.optional (amTo != [ base.fleet.notifications.email ]) "alertmanager recipients ${builtins.toJSON amTo} != fleet.notifications.email";
+              ++ lib.optional (amTo != [ base.fleet.notifications.email ]) "alertmanager recipients ${builtins.toJSON amTo} != fleet.notifications.email"
+              # Automatic key rotation (scripts/resend-key-rotate.sh)
+              ++ lib.optional (!(on.systemd.timers ? resend-key-rotate)) "no resend-key-rotate timer"
+              ++ lib.optional ((on.systemd.services.resend-key-rotate.serviceConfig.User or "root") == "root") "resend-key-rotate must not run as root"
+              ++ lib.optional (!lib.hasInfix "resend-key-rotate.sh" (on.systemd.services.resend-key-rotate.serviceConfig.ExecStart or "")) "resend-key-rotate does not run scripts/resend-key-rotate.sh";
           in
           if failures == [ ] then
             pkgs.runCommand "notifications-email" { } "touch $out"
           else
             throw "notifications-email: ${builtins.concatStringsSep "; " failures}";
+
+        resend-key-rotate =
+          pkgs.runCommand "resend-key-rotate"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.jq ]; }
+            ''
+              bash ${./tests/resend-key-rotate.sh} ${./scripts/resend-key-rotate.sh}
+              touch $out
+            '';
 
         notify-recipient =
           pkgs.runCommand "notify-recipient"

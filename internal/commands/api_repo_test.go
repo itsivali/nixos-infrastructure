@@ -31,6 +31,12 @@ func TestAPIRepoDir(t *testing.T) {
 	if _, err := apiRepoDir(root, t.TempDir()); err == nil {
 		t.Error("REPO_DIR without a flake.nix was accepted")
 	}
+	if _, err := apiRepoDir(root, "relative/repo"); err == nil {
+		t.Error("a relative REPO_DIR was accepted")
+	}
+	if got, err := apiRepoDir(root, configured+"/sub/.."); err != nil || got != configured {
+		t.Errorf("REPO_DIR is not cleaned: got %q, %v; want %q", got, err, configured)
+	}
 	if _, err := apiRepoDir("", ""); err == nil {
 		t.Error("no repository at all was accepted")
 	}

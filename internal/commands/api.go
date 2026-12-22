@@ -135,6 +135,12 @@ func apiRepoDir(rootDir, envDir string) (string, error) {
 	if dir == "" {
 		return "", fmt.Errorf("no repository: set REPO_DIR or run inside the repository")
 	}
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("REPO_DIR must be an absolute path, got %q", dir)
+	}
+	dir = filepath.Clean(dir)
+	// #nosec G703 -- operator-configured absolute repository path (the web UI
+	// unit's REPO_DIR), cleaned above; only its flake.nix is stat'ed.
 	if _, err := os.Stat(filepath.Join(dir, "flake.nix")); err != nil {
 		return "", fmt.Errorf("REPO_DIR %s does not contain flake.nix", dir)
 	}

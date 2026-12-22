@@ -86,7 +86,6 @@
     ##########################################################################
 
     # Alertmanager notification recipient.
-    ivali.observability.alertmanager.emailTo = "itsivali@outlook.com";
 
     # Local log collection.
     ivali.observability.loki.enable = true;

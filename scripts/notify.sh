@@ -2,10 +2,11 @@
 # notify.sh — send alert via email
 # Usage: notify.sh "message text"
 #
-# Reads from SOPS runtime secrets:
-#   /run/secrets/notify_email
+# Recipient: NOTIFY_TO > /etc/ivali/notify-to (fleet.notifications.email,
+# declared in Nix) > /run/secrets/notify_email (SOPS) > itsivali@gmail.com.
 #
-# Email is sent via msmtp (configure programs.msmtp in NixOS).
+# Email is sent via msmtp through Resend SMTP (services/msmtp); msmtp
+# rewrites the From header to the Resend-verified sender.
 # Failures are non-fatal — a broken email config won't abort the caller.
 
 set -euo pipefail
@@ -49,16 +50,19 @@ FULL_MSG="[${HOST}] ${TIMESTAMP}"$'\n'"${MESSAGE}"
 ###########################################################################
 
 send_email() {
-  # Recipient: env override (NOTIFY_TO) > SOPS secret (/run/secrets/notify_email)
-  # > owner Outlook address. Defaults to itsivali@outlook.com so GitOps mail is
-  # always delivered to the owner.
-  local email_file="/run/secrets/notify_email"
+  # Recipient: env override (NOTIFY_TO) > declared address (Nix) > SOPS
+  # secret > owner default.
+  local declared_file="${NOTIFY_TO_FILE:-/etc/ivali/notify-to}"
+  local secret_file="${NOTIFY_EMAIL_SECRET:-/run/secrets/notify_email}"
   local to="${NOTIFY_TO:-}"
 
-  if [[ -z "$to" && -f "$email_file" ]]; then
-    to="$(cat "$email_file")"
+  if [[ -z "$to" && -r "$declared_file" ]]; then
+    to="$(head -n1 "$declared_file")"
   fi
-  to="${to:-itsivali@outlook.com}"
+  if [[ -z "$to" && -r "$secret_file" ]]; then
+    to="$(head -n1 "$secret_file")"
+  fi
+  to="${to:-itsivali@gmail.com}"
 
   local subject
   subject="$(echo "${MESSAGE}" | head -1 | tr -d '\200-\377' | cut -c1-80)"

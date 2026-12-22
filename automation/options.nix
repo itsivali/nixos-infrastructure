@@ -111,34 +111,38 @@ with lib;
 
       email = mkOption {
         type = types.str;
-        default = "";
+        default = "itsivali@gmail.com";
         example = "admin@example.com";
         description = ''
-          Email address used for infrastructure notifications.
+          Recipient of infrastructure alert email. Written to
+          /etc/ivali/notify-to, which scripts/notify.sh prefers over the
+          notify_email SOPS secret.
         '';
       };
 
-      oauthClientId = mkOption {
-        type = types.str;
-        default = "";
-        example = "00000000-0000-0000-0000-000000000000";
-        description = ''
-          Entra ID (Azure AD) public-client application (client) ID used for
-          Outlook/Office365 SMTP OAuth2 via oauth2ms. Register a public
-          "Mobile & desktop" app and grant the delegated `SMTP.Send`
-          permission for `https://outlook.office365.com`.
-        '';
-      };
+      resend = {
+        enable = mkOption {
+          type = types.bool;
+          # On as soon as the API key exists in secrets/smtp.yaml (SOPS
+          # keeps key names in plaintext, so this needs no decryption).
+          default = lib.hasInfix "resend_api_key:" (builtins.readFile ../secrets/smtp.yaml);
+          defaultText = lib.literalExpression ''"resend_api_key" is a key of secrets/smtp.yaml'';
+          description = ''
+            Send alert email through Resend SMTP (smtp.resend.com:465) with
+            the API key from the resend_api_key SOPS secret.
+          '';
+        };
 
-      oauthTenant = mkOption {
-        type = types.str;
-        default = "consumers";
-        example = "consumers";
-        description = ''
-          Entra ID tenant for the OAuth2 device-code flow. Use `consumers`
-          for a personal @outlook.com account, or your organization tenant
-          ID / `organizations` for Microsoft 365.
-        '';
+        from = mkOption {
+          type = types.str;
+          default = "onboarding@resend.dev";
+          description = ''
+            Sender address. Resend rejects any From that is not on a domain
+            verified for the account; onboarding@resend.dev needs no domain
+            but only delivers to the address the Resend account is
+            registered with.
+          '';
+        };
       };
 
     };

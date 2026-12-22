@@ -16,7 +16,7 @@
     };
 
     notifications = {
-      email = "itsivali@outlook.com";
+      email = "itsivali@gmail.com";
     };
   };
 }

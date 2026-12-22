@@ -1,0 +1,50 @@
+#!/run/current-system/sw/bin/bash
+# notify-recipient.sh — unit test for the alert recipient in scripts/notify.sh
+#
+# Alerts go out through Resend (services/msmtp) to the address declared in
+# Nix (fleet.notifications.email -> /etc/ivali/notify-to). Precedence:
+# NOTIFY_TO > the declared file > the notify_email SOPS secret > the
+# itsivali@gmail.com default. A fake sendmail captures the message.
+#
+# Usage: bash notify-recipient.sh <path-to-notify.sh>
+set -euo pipefail
+
+notify="${1:?usage: notify-recipient.sh <notify.sh>}"
+fail=0
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\ncat > "%s/mail"\n' "$tmp" > "$tmp/bin/sendmail"
+printf '#!/bin/sh\necho prague\n' > "$tmp/bin/hostname"
+chmod +x "$tmp/bin/sendmail" "$tmp/bin/hostname"
+
+run() { # run <desc> <expected-to> [env...]
+  local desc="$1" want="$2"
+  shift 2
+  rm -f "$tmp/mail"
+  env PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$(mktemp -d -p "$tmp")" "$@" \
+    bash "$notify" "test message $RANDOM" >/dev/null 2>&1 || true
+  local got
+  got="$(sed -n 's/^To: //p' "$tmp/mail" 2>/dev/null)"
+  if [[ "$got" == "$want" ]]; then
+    echo "ok   - ${desc}"
+  else
+    echo "FAIL - ${desc} (expected To: ${want}, got '${got}')"
+    fail=1
+  fi
+}
+
+printf 'itsivali@gmail.com\n' > "$tmp/notify-to"
+printf 'old@outlook.example\n' > "$tmp/secret"
+
+run "declared recipient wins over the SOPS secret" itsivali@gmail.com \
+  NOTIFY_TO_FILE="$tmp/notify-to" NOTIFY_EMAIL_SECRET="$tmp/secret"
+run "NOTIFY_TO overrides everything" ops@example.org \
+  NOTIFY_TO=ops@example.org NOTIFY_TO_FILE="$tmp/notify-to" NOTIFY_EMAIL_SECRET="$tmp/secret"
+run "the secret is used when nothing is declared" old@outlook.example \
+  NOTIFY_TO_FILE="$tmp/missing" NOTIFY_EMAIL_SECRET="$tmp/secret"
+run "the default is itsivali@gmail.com" itsivali@gmail.com \
+  NOTIFY_TO_FILE="$tmp/missing" NOTIFY_EMAIL_SECRET="$tmp/missing"
+
+exit "$fail"

@@ -80,27 +80,27 @@ script_references:
     severity: allowed
 
 sops_references:
-  - source: lib/host-templates/laptop.nix
+  - source: hosts/prague/profile.nix
     target: shared.secrets/tailscale.yaml
     type: sops_ref
     severity: allowed
 
-  - source: lib/host-templates/laptop.nix
+  - source: hosts/prague/profile.nix
     target: shared.secrets/gitlab-runner.yaml
     type: sops_ref
     severity: allowed
 
-  - source: lib/host-templates/laptop.nix
+  - source: hosts/prague/profile.nix
     target: shared.secrets/notifications.yaml
     type: sops_ref
     severity: allowed
 
-  - source: lib/host-templates/laptop.nix
+  - source: hosts/prague/profile.nix
     target: shared.secrets/gitlab.yaml
     type: sops_ref
     severity: allowed
 
-  - source: lib/host-templates/laptop.nix
+  - source: hosts/prague/profile.nix
     target: shared.secrets/bitwarden.yaml
     type: sops_ref
     severity: allowed
@@ -145,13 +145,13 @@ filesystem_access:
     owner: runtime.automation (implicit)
     severity: questionable
 
-  - source: recovery/deployment-health.sh
+  - source: scripts/deployment-health.sh
     target: /var/lib/gitops
     access: read
     owner: runtime.automation (implicit)
     severity: questionable
 
-  - source: ci/gitlab-runner-health.sh
+  - source: scripts/gitlab-runner-health.sh
     target: /var/lib/gitops
     access: read
     owner: runtime.automation (implicit)
@@ -164,7 +164,7 @@ filesystem_access:
     severity: questionable
 
 cross_service_state:
-  - source: ci/gitlab-runner-reconcile.service
+  - source: ci/gitlab-runner.nix
     target: /var/lib/gitops
     access: creates_and_manages
     owner: runtime.automation (implicit)

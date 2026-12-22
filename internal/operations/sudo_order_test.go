@@ -28,13 +28,14 @@ import (
 //	ivali ALL=(ALL:ALL) NOPASSWD: /run/current-system/sw/bin/nixos-rebuild
 //
 // This test asserts that ordering invariant for the operator user in the
-// laptop host template. Fixed in the same commit as this test.
+// prague host profile (hosts/prague/profile.nix, formerly the laptop host
+// template lib/host-templates/laptop.nix). Fixed in the same commit as this test.
 
-func readLaptopTemplate(t *testing.T) string {
+func readPragueProfile(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "lib", "host-templates", "laptop.nix"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "hosts", "prague", "profile.nix"))
 	if err != nil {
-		t.Fatalf("read laptop.nix: %v", err)
+		t.Fatalf("read hosts/prague/profile.nix: %v", err)
 	}
 	return string(data)
 }
@@ -43,7 +44,7 @@ func readLaptopTemplate(t *testing.T) string {
 // NOPASSWD rules, otherwise sudo's last-match-wins cancels passwordless
 // nixos-rebuild and the GitOps reconciler can never activate a deployment.
 func TestSudoNopasswdRulesAfterCatchAll(t *testing.T) {
-	tmpl := readLaptopTemplate(t)
+	tmpl := readPragueProfile(t)
 	lines := strings.Split(tmpl, "\n")
 
 	// Find the emitted rule blocks for the operator user.
@@ -65,10 +66,10 @@ func TestSudoNopasswdRulesAfterCatchAll(t *testing.T) {
 	}
 
 	if allIdx == -1 {
-		t.Fatalf("laptop.nix must contain an operator catch-all: rule { command = \"ALL\"; }")
+		t.Fatalf("hosts/prague/profile.nix must contain an operator catch-all: rule { command = \"ALL\"; }")
 	}
 	if nopasswdIdx == -1 {
-		t.Fatalf("laptop.nix must contain the NOPASSWD nixos-rebuild rule")
+		t.Fatalf("hosts/prague/profile.nix must contain the NOPASSWD nixos-rebuild rule")
 	}
 
 	// Confirm the NOPASSWD block also carries the operator user (not just a
@@ -91,12 +92,12 @@ func TestSudoNopasswdRulesAfterCatchAll(t *testing.T) {
 }
 
 func TestSudoNopasswdBlockUsesOperatorUser(t *testing.T) {
-	tmpl := readLaptopTemplate(t)
+	tmpl := readPragueProfile(t)
 	// The NOPASSWD rule for nixos-rebuild must reference the operator's
 	// userName, not a hardcoded name or another user.
 	idx := strings.Index(tmpl, `command = "/run/current-system/sw/bin/nixos-rebuild"`)
 	if idx == -1 {
-		t.Fatal("no nixos-rebuild NOPASSWD rule in laptop.nix")
+		t.Fatal("no nixos-rebuild NOPASSWD rule in hosts/prague/profile.nix")
 	}
 	before := tmpl[:idx]
 	lastUsers := before[strings.LastIndex(before, "users = ["):]

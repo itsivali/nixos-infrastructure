@@ -60,9 +60,9 @@ Re-running against a host that already exists:
   hand-tuned — firewall module, observability, Syncthing device IDs, extra
   tailnet tags, other devices' keys — and the generator's template knows none
   of it. `--force-host-spec` regenerates anyway, after copying the current
-  file to `hosts/<host>.nix.bak.<timestamp>`; that name neither ends in `.nix`
-  (so `hosts/hosts.nix` will not import it as a second host) nor escapes the
-  `*.bak.*` line in `.gitignore`.
+  file to `hosts/<host>.nix.bak.<timestamp>`, which the `*.bak.*` line in
+  `.gitignore` keeps out of commits. Only `hosts/prague.nix` is wired into the
+  flake; a spec for any other host name fails the installer's evaluation step.
 - The installer still checks that this machine's public key appears in the
   spec's `sshAuthorizedKeys`, and prints the line to add if it does not.
 

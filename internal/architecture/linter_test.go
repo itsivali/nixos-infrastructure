@@ -62,6 +62,7 @@ cross_service_state: []
 exceptions: []
 `,
 		"system/default.nix":     `{ ... }: { }`,
+		"system/nix.nix":         `{ ... }: { }`,
 		"networking/default.nix": `{ ... }: { }`,
 	}
 

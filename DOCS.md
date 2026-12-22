@@ -164,7 +164,7 @@ Does NOT Own
 Bootloader
 Purpose
 -------
-Systemd-boot configuration and EFI settings.
+GRUB bootloader for EFI or legacy BIOS hosts (ivali.boot.loader.mode).
 Ownership
 ---------
 boot.loader, boot.tmp
@@ -182,13 +182,13 @@ Does NOT Own
 Plymouth
 Purpose
 -------
-Graphical boot splash screen using a Gruvbox-themed two-step theme: Gruvbox
-background, accent-orange progress bar, reusing the upstream spinner
+Graphical boot splash screen using a Mokka-themed two-step theme: Mokka
+background, accent-purple progress bar, reusing the upstream spinner
 animation frames (recolored by the two-step module's foreground color).
-Colors derive from theme/gruvbox/plymouth.nix.
+Colors derive from theme/mokka/plymouth.nix.
 Ownership
 ---------
-boot.plymouth, theme.gruvbox.plymouth
+boot.plymouth, theme.mokka.plymouth
 Does NOT Own
 ------------
 - Kernel parameters (boot/kernel.nix) — quiet, splash
@@ -430,10 +430,10 @@ options.ivali.cloud
 Configuration
 Purpose
 -------
-Auto-generated module description.
+Root NixOS module: the explicit list of domain modules prague composes.
 #############################################################################
 
-**Purpose:** Auto-generated module description.
+**Purpose:** Root NixOS module: the explicit list of domain modules prague composes.
 
 ## desktop/default.nix
 
@@ -580,21 +580,6 @@ environment in desktop/gnome/*.
 Ownership
 ---------
 ivali.desktop
-GNOME provides these natively, so standalone packages are unnecessary:
-grim / slurp / swappy       -> GNOME Shell screenshots (built-in)
-cliphist                    -> clipboard-indicator extension
-pamixer                     -> PipeWire / WirePlumber volume API
-swaynotificationcenter      -> GNOME notification daemon
-polkit_gnome                -> GNOME Shell polkit authentication agent
-networkmanagerapplet        -> GNOME Shell network tray icon
-blueman                     -> GNOME Shell Bluetooth tray icon
-grim / slurp / swappy       -> GNOME Shell screenshots (built-in)
-cliphist                    -> clipboard-indicator extension
-pamixer                     -> PipeWire / WirePlumber volume API
-swaynotificationcenter      -> GNOME notification daemon
-polkit_gnome                -> GNOME Shell polkit authentication agent
-networkmanagerapplet        -> GNOME Shell network tray icon
-blueman                     -> GNOME Shell Bluetooth tray icon
 #############################################################################
 
 ## desktop/common/platform.nix
@@ -626,7 +611,7 @@ ivali.desktop.gnome.enable = true;   # sets ivali.desktop.enable = true
 Desktop — Common Portals
 Purpose
 -------
-XDG desktop portal integration shared by every desktop. The GNOME session
+XDG desktop portal integration shared by every desktop. GNOME session
 module enables the full portal stack; only the file-chooser routing
 override is declared here so that native (non-sandboxed) apps get a
 GTK-native file chooser regardless of the active desktop.
@@ -654,9 +639,10 @@ ivali.desktop.common.theme
 Desktop — GNOME
 Purpose
 -------
-GNOME desktop environment module. Barrel that wires the GNOME Wayland
-session, the modern GNOME application stack, and the shared desktop
-infrastructure together, gated on ivali.desktop.gnome.enable.
+System-level GNOME Shell desktop enablement. Barrel that wires the GNOME
+Wayland session (GNOME Shell + Mutter + GDM), the GNOME application stack,
+remote desktop, extensions, and shared desktop infrastructure together,
+gated on ivali.desktop.gnome.enable.
 Ownership
 ---------
 ivali.desktop.gnome
@@ -665,9 +651,40 @@ Responsibilities
 - Declare ivali.desktop.gnome.enable
 - Activate the generic ivali.desktop platform gate so the shared audio,
 portals and environment foundation applies to GNOME
-- Import the GNOME session + application stack (session.nix)
+- Import the GNOME session (session.nix), extensions.nix, and
+remote-desktop.nix
 - Login manager lives in desktop/login/gdm.nix
 - Audio / portals / environment live in desktop/common/*
+#############################################################################
+
+## desktop/gnome/extensions.nix
+
+#############################################################################
+Desktop — GNOME Extensions
+Purpose
+-------
+Install the curated GNOME Shell extensions used by the polished
+GNOME workstation. Declarative extension configuration lives in
+home/gnome/extensions.nix (dconf settings are a user-level
+concern, not a system-level one).
+Ownership
+---------
+environment.systemPackages
+#############################################################################
+
+## desktop/gnome/remote-desktop.nix
+
+#############################################################################
+Desktop — GNOME Remote Desktop (GRD)
+Purpose
+-------
+System-level GNOME Remote Desktop configuration for the live GNOME session.
+RDP is exposed only on the Tailscale interface by default and uses the
+system user's PAM credentials.
+Ownership
+---------
+ivali.desktop.remote-desktop, services.gnome.gnome-remote-desktop,
+networking.firewall
 #############################################################################
 
 ## desktop/gnome/session.nix
@@ -676,29 +693,21 @@ portals and environment foundation applies to GNOME
 Desktop — GNOME Session & Applications
 Purpose
 -------
-System-level GNOME desktop enablement: the GNOME Wayland session, the
-modern GNOME application stack, GNOME power management, Bluetooth, and
-shared Linux desktop infrastructure.
+System-level GNOME session configuration: GNOME Shell over Wayland via
+GDM, a minimal GNOME application stack, power management, Bluetooth,
+and input configuration.
 Ownership
 ---------
 ivali.desktop.gnome
 Responsibilities
 ----------------
-- Enable the GNOME desktop manager over Wayland (GDM)
-- Enable the modern GNOME application stack (Nautilus, Evince, Console)
-- Enable power management (upower + power-profiles-daemon)
+- Enable the GNOME desktop manager over Wayland
+- Enable GDM as the display manager (Wayland-native greeter)
+- Enable power management (upower)
 - Enable Bluetooth explicitly
-- Enable the GNOME Keyring secret service (PAM + dbus activation)
-- Theme Qt applications via QGnomePlatform so LibreOffice/Electron
-follow the Gruvbox look
-Notes
------
-nixpkgs' GNOME module (services/desktop-managers/gnome.nix) already enables
-the core OS services and app stack: polkit_gnome, udisks2, accounts-daemon,
-gvfs, xdg-desktop-portal (gnome backend), programs.dconf, nautilus, eog,
-evince, gnome-console, gnome-shell, gnome-settings-daemon, and
-networkmanagerapplet/pavucontrol (when NetworkManager/PipeWire are enabled).
-Only the deltas are declared here.
+- Install a minimal, memory-efficient GNOME application stack
+- Configure libinput (touchpad config)
+- Keyboard layout: us, ctrl:nocaps
 #############################################################################
 
 ## desktop/login/default.nix
@@ -708,6 +717,7 @@ Desktop — Login
 Purpose
 -------
 Barrel for display-manager / login-screen modules.
+GDM is the canonical display manager for GNOME.
 Ownership
 ---------
 Willis Ivali <ivali>
@@ -719,16 +729,11 @@ Willis Ivali <ivali>
 Desktop — Login (GDM)
 Purpose
 -------
-GDM (GNOME Display Manager) login manager for the GNOME desktop. GDM
-provides a Wayland-native greeter that integrates seamlessly with GNOME
-Shell and inherits the system GTK theme and cursor automatically.
+GDM display manager for GNOME. Wayland-native greeter, greeter theming,
+and boot session selection.
 Ownership
 ---------
 services.displayManager.gdm
-Responsibilities
-----------------
-- Present the GDM greeter (Wayland-native with GNOME 50)
-- Launch the GNOME session by default (defaultSession = "gnome")
 #############################################################################
 
 ## desktop/remote-desktop/default.nix
@@ -737,46 +742,11 @@ Responsibilities
 Desktop — Remote Desktop
 Purpose
 -------
-Remote desktop access modules: GNOME Remote Desktop (RDP) over Tailscale.
+Remote desktop access modules. GNOME Remote Desktop (GRD) is the canonical
+RDP/VNC server for this repository, configured in desktop/gnome/remote-desktop.nix.
 Ownership
 ---------
-services.gnome.gnome-remote-desktop, networking.firewall
-#############################################################################
-
-## desktop/remote-desktop/grd.nix
-
-#############################################################################
-Desktop — Remote Desktop (GNOME Remote Desktop / RDP)
-Purpose
--------
-Remote desktop access to the live GNOME session via Microsoft Remote
-Desktop Protocol (RDP). Provides:
-* GNOME Remote Desktop service (v50+, daemon-based)
-* RDP backend on the Tailscale network only (by default)
-* A declarative user-session enablement unit
-* Operator helper script (`ivali-remote-desktop`) for status,
-certificate queries, and credential setup
-The GRD package itself exposes only `enable` on NixOS. Everything else
-(port, TLS, screen mirroring, view-only) is a per-user GSettings schema
-(`org.gnome.desktop.remote-desktop.rdp`) wired declaratively through
-the matching Home Manager module (`home/gnome/remote-desktop.nix`).
-Security model
---------------
-* RDP port is opened ONLY on the `tailscale0` interface — the same
-pattern used for SSH (see ssh/daemon.nix). The port stays closed on
-the public internet.
-* Credentials are stored in the per-user GNOME keyring. The operator
-sets them once with `ivali-remote-desktop credentials` (wrapper around
-gnome-remote-desktop's secret setting API, or the GNOME Settings →
-Sharing panel).
-* TLS uses GRD's auto-generated self-signed certificate
-(~/.local/share/gnome-remote-desktop/certs/). Self-signed certs are
-expected for RDP over an encrypted Tailscale overlay; clients present
-a one-time trust prompt.
-Ownership
----------
-services.gnome.gnome-remote-desktop, networking.firewall,
-environment.systemPackages (helper script)
+Willis Ivali <ivali>
 #############################################################################
 
 ## developer/default.nix
@@ -799,7 +769,7 @@ Language Toolchains:
 - kotlin.nix     — Kotlin/JVM (kotlin, kotlin-lsp, gradle)
 - nix.nix        — Nix dev tools (alejandra, nixd, nil)
 Platform Engineering:
-- devops.nix     — IaC + K8s + Helm + Ansible + Vault + Consul + ArgoCD
+- devops.nix     — IaC + K8s + Helm + Vault + Consul + ArgoCD
 - databases.nix  — Local dev databases (PostgreSQL + Valkey)
 Developer Experience:
 - aliases.nix    — Shell aliases (k8s, helm, tf, docker, go, db)
@@ -963,7 +933,7 @@ Sub-modules (auto-imported):
 - python.nix     — Python (python313, uv, ruff, black, mypy)
 - kotlin.nix     — Kotlin/JVM (kotlin, ksp, gradle)
 - nix.nix        — Nix dev tools (alejandra, nixd, nil)
-- devops.nix     — Platform engineering (terraform, k8s, helm, ansible)
+- devops.nix     — Platform engineering (terraform, k8s, helm)
 - databases.nix  — Local dev databases (PostgreSQL + Valkey)
 - aliases.nix    — Developer shell aliases
 #############################################################################
@@ -1055,7 +1025,7 @@ Flake
 Purpose
 -------
 Autonomous NixOS and Home Manager infrastructure for ivali.
-Supports multiple hosts with dynamic configuration.
+Prague is the only supported host: nixosConfigurations.prague.
 #############################################################################
 
 ## hardware/default.nix
@@ -1368,8 +1338,11 @@ Purpose
 -------
 Stock Firefox, installed by Home Manager with no customization.
 Settings, extensions and bookmarks come from Firefox Sync. Home Manager
-manages no profile, so Firefox keeps its own profile (where the Sync
-sign-in lives). Guarded by the stock-closure flake check.
+deliberately manages no profile: Firefox keeps using the profile it created
+itself (under ~/.config/mozilla/firefox), which is where the Sync sign-in
+lives. Declaring programs.firefox.profiles would make Home Manager write
+profiles.ini and switch Firefox to a new, signed-out profile. Guarded by
+the stock-closure flake check.
 Ownership
 ---------
 programs.firefox (Home Manager)
@@ -1438,116 +1411,102 @@ Does NOT Own
 ## home/gnome/default.nix
 
 #############################################################################
-Home — GNOME
+Home Manager — GNOME Composition Root
 Purpose
 -------
-User-level (Home Manager) configuration for the GNOME desktop: dconf
-settings for GNOME Shell, extensions, and default applications.
-Ownership
----------
-ivali.desktop.gnome (user side)
-Responsibilities
-----------------
-- Configure GNOME Shell via dconf (workspaces, shortcuts, favorites)
-- Install and configure GNOME extensions
-- Set default application MIME handlers
+Compose all GNOME-specific Home Manager modules.
+This file contains imports only. Only imported when
+ivali.desktop.gnome.enable = true (see home/default.nix).
 #############################################################################
 
 ## home/gnome/applications.nix
 
 #############################################################################
-Home — GNOME Default Applications
+Home Manager — GNOME Default Applications
 Purpose
 -------
 Desktop-specific XDG MIME associations for the GNOME stack: which
-application opens each content type. Complements the shared MIME defaults
-in home/environment/mime.nix (web + media) with GNOME-native handlers.
+application opens each content type. Complements the shared MIME
+defaults in home/environment/mime.nix (web + media) with GNOME-native
+handlers.
 Ownership
 ---------
-xdg.mimeApps.defaultApplications (GNOME subset)
-Responsibilities
-----------------
-- File manager  -> Nautilus
-- Images        -> Eye of GNOME (eog)
-- PDF           -> Evince
-- Text          -> GNOME Text Editor
-- Terminal      -> GNOME Console
+xdg.mimeApps.defaultApplications
 #############################################################################
 
-## home/gnome/dconf.nix
+## home/gnome/desktop.nix
 
 #############################################################################
-Home — GNOME Shell dconf Configuration
+Home Manager — GNOME Desktop Preferences
 Purpose
 -------
-Declarative GNOME Shell configuration via dconf. Owns workspaces, keyboard
-shortcuts, favorite applications, appearance, power management, lock screen,
-notifications, and GNOME Console theming. Interface theming (color-scheme,
-accent-color, font-antialiasing, cursor-size) lives in home/theming.nix.
+GNOME desktop preferences via dconf settings. Drives the active GNOME
+session configuration: interface, window manager, shell extensions,
+session behavior, workspaces, and default applications.
+Only imported when ivali.desktop.gnome.enable = true (see home/default.nix).
 Ownership
 ---------
-dconf.settings."org/gnome/*"
-Notes
------
-GVariant types are mandatory for non-string keys (nixpkgs #307965).
-Use lib.hm.gvariant.mkInt32, mkUint32, mkDouble, etc.
+dconf.settings
 #############################################################################
 
 ## home/gnome/extensions.nix
 
 #############################################################################
-Home — GNOME Shell Extensions
+Home Manager — GNOME Shell Extensions
 Purpose
 -------
-Install and configure GNOME Shell extensions. Each extension must earn its
-place: GNOME natively provides most functionality, so extensions are used
-only where they add genuine value beyond what GNOME offers.
+Configure the curated GNOME Shell extensions via dconf settings.
+Extensions are installed by desktop/gnome/extensions.nix; this
+module owns their declarative behavior.
 Ownership
 ---------
-home.packages, dconf.settings."org/gnome/shell"
-Extensions
-----------
-- ArcMenu: traditional application menu (Zorin-like UX)
-- Blur my Shell: subtle visual depth on overview background
-- Caffeine: temporary keep-awake toggle
-- Clipboard Indicator: Wayland-compatible clipboard history
-- Dash to Dock: persistent bottom dock for quick application access
-- Just Perfection: top bar refinement, panel customization
-- Rounded Window Corners Reborn: consistent corner radii
-- Vitals: compact system resource monitoring in top bar
-- AppIndicator/KStatusNotifierItem: legacy system tray support
-NOTE: Alphabetical App Grid was removed. ArcMenu is the canonical
-application browser (see AGENTS.md / IVALI Desktop spec); the GNOME
-application grid is intentionally de-emphasized.
+org.gnome.shell.extensions.* (dconf)
+#############################################################################
+
+## home/gnome/keyboard.nix
+
+#############################################################################
+Home Manager — GNOME Keyboard
+Purpose
+-------
+User-level keyboard settings for GNOME. Configures input sources and
+custom keybindings for workspace navigation and app launchers.
+Only imported when ivali.desktop.gnome.enable = true.
+Ownership
+---------
+dconf.settings."org/gnome/desktop/input-sources"
+dconf.settings."org/gnome/settings-daemon/plugins/media-keys"
 #############################################################################
 
 ## home/gnome/remote-desktop.nix
 
 #############################################################################
-Home — GNOME Remote Desktop (RDP backend)
+Home Manager — GNOME Remote Desktop
 Purpose
 -------
-Declaratively enables the per-user RDP backend for GNOME Remote
-Desktop (GRD). The system service + firewall are owned by the NixOS
-module (desktop/remote-desktop/grd.nix); this module owns the user
-session switch and behaviour keys.
-Behavior
---------
-* RDP backend enabled at login
-* Port matches the system module (3389 default)
-* Mirror the primary screen (what is on the laptop display)
-* Remote control allowed (view-only = false)
-* TLS certificate auto-generated by GRD on first start
-(~/.local/share/gnome-remote-desktop/certs/)
-* Credentials stored in the GNOME keyring — set once with:
-ivali-remote-desktop credentials
-Sanity: when the host does not enable the system GRD module
-(ivali.desktop.remote-desktop.enable = false, the default), the RDP
-backend key is left untouched so the operator never sees a phantom
-"enabled but unlistening" state.
+Enable and configure the per-user GNOME Remote Desktop RDP backend. GRD
+generates its own TLS certificate and stores credentials in the GNOME
+keyring; no password or private key is stored in this repository.
 Ownership
 ---------
-dconf.settings, hostSpec (host option enablement)
+dconf.settings."org/gnome/desktop/remote-desktop/rdp"
+#############################################################################
+
+## home/gnome/webapps.nix
+
+#############################################################################
+Home Manager — Microsoft 365 Web Apps (Edge PWA desktop entries)
+Purpose
+-------
+Pre-seeded Microsoft 365 web applications as standalone .desktop entries
+using Microsoft Edge in app mode. These appear in GNOME Search immediately
+and can be launched as standalone windows (no address bar, clean title bar).
+Edge's native PWA mechanism will refine these entries on first install:
+correct icons, window classes, and session persistence are handled by Edge
+when the user installs each PWA through the Edge UI (edge://apps).
+Ownership
+---------
+xdg.desktopEntries
 #############################################################################
 
 ## home/identity/default.nix
@@ -1568,37 +1527,6 @@ Does NOT Own
 - Editor configuration (home/editors/)
 - Environment variables (home/environment/)
 - User services (home/services/)
-#############################################################################
-
-## home/launcher/default.nix
-
-#############################################################################
-Home — Spotlight Application Launcher
-Purpose
--------
-Fast keyboard-first application launcher independent of GNOME Search.
-Search Light is a GNOME Shell extension that provides a Spotlight-like
-fuzzy search overlay, satisfying the IVALi Desktop spec:
-* instant open (no search daemon, no indexer)
-* application discovery via XDG desktop entries with icons
-* Enter to launch, arrow-key navigation, fuzzy matching
-* Gruvbox styling that matches the desktop
-The intended application hierarchy is:
-ArcMenu        → graphical application browsing
-Spotlight      → fast keyboard launching (Super+Space)
-GNOME Overview → windows / workspaces
-Ownership
----------
-dconf.settings."org/gnome/shell/extensions/search-light",
-dconf.settings."org/gnome/desktop/wm/keybindings"
-Responsibilities
-----------------
-- Theme Search Light (Gruvbox palette)
-- Bind Super+Space to launch the launcher
-- Free Super+Space from GNOME's default input-source keybinding so the
-shortcut is available without conflict
-- Search Light runs natively within GNOME Shell — no external process,
-no wlr-layer-shell dependency (fuzzel is incompatible with Mutter)
 #############################################################################
 
 ## home/services/default.nix
@@ -1650,6 +1578,25 @@ Responsibilities
 - core/         — Bash, Zsh, history, completion, keybindings, prompt, startup
 - integrations/ — Direnv, FZF, Zoxide, Atuin
 - tools/        — Bat, Btop, Eza, Fastfetch, shell packages
+#############################################################################
+
+## home/shell/tmux.nix
+
+#############################################################################
+Tmux
+Purpose
+-------
+Declarative tmux configuration for persistent terminal sessions.
+Enables mouse support, large history, and stable terminal type.
+Used primarily for SSH maintenance sessions.
+Ownership
+---------
+programs.tmux
+Does NOT Own
+------------
+- SSH auto-attach behavior (home/shell/core/zsh.nix)
+- Shell aliases (shell/aliases/)
+- Shell prompt (shell/core/prompt.nix)
 #############################################################################
 
 ## home/shell/aliases/default.nix
@@ -1723,9 +1670,8 @@ Responsibilities
 - Deployment workflow (ivdep, ivreb, ivup, ivrec)
 - Security and observability (ivsec, ivobs, ivlogs)
 - Documentation (ivdoc)
-- Development workflow (flow, flow-start, flow-commit, flow-push, flow-mr,
-flow-merge, flow-deploy, flow-pipeline, flow-validate, flow-rollback,
-flow-quick, flow-status)
+- Development workflow aliases (flow, newfeature, ...) live in
+nix.nix — keeping a single canonical source for those.
 #############################################################################
 
 ## home/shell/aliases/navigation.nix
@@ -2170,144 +2116,14 @@ Does NOT Own
 - Environment packages (home/environment/packages.nix)
 #############################################################################
 
-## home/webapps/default.nix
-
-#############################################################################
-Home — Web Apps (Microsoft 365 via Edge)
-Purpose
--------
-User-level web application entries: Microsoft 365, Word, Excel, and
-PowerPoint online as standalone Edge --app windows.
-#############################################################################
-
-## home/webapps/edge-pwa.nix
-
-#############################################################################
-Home — Microsoft 365 Web Apps (Edge --app mode)
-Purpose
--------
-Launch Microsoft Office web apps (M365, Word, Excel, PowerPoint) as
-standalone browser windows via Edge --app mode, satisfying the IVALi
-Desktop spec requirement for Microsoft 365 access.
-Each desktop entry wraps a shell script that creates a dedicated Edge
-user-data-dir per app. This keeps each app's cookies, cache, and
-localStorage isolated (M365 SSO tokens, document state, preferences).
-Ownership
----------
-home.desktopEntries, home.file (wrapper scripts), home.packages
-Behavior
---------
-ivali_m365.sh  → Microsoft 365 Hub  (office.com)
-ivali_word.sh  → Word online        (word.office.com)
-ivali_excel.sh → Excel online       (excel.office.com)
-ivali_ppt.sh   → PowerPoint online  (powerpoint.office.com)
-All launch via: microsoft-edge --app=<url> --user-data-dir=<dir>
-Icons
------
-The wrapper scripts try the bundled edge-pwa-icon.svg first, then
-fall back to the Microsoft Edge SVG from edge's own resource path.
-If neither is found, GNOME uses a generic application icon.
-Icons are re-extracted from the running edge package on each rebuild.
-#############################################################################
-
-## hosts/default.nix
-
-#############################################################################
-Default Host Template
-Purpose
--------
-Base host spec used by `ivali bootstrap host` for new machines.
-Provides sensible defaults that can be overridden per-host.
-#############################################################################
-
-## hosts/hardware-configuration.nix
-
-#############################################################################
-Hosts Hardware Configuration
-Purpose
--------
-Auto-generated hardware configuration for the host (AMD laptop) produced
-by nixos-generate-config. Defines kernel modules, filesystems, and swap.
-Ownership
----------
-Willis Ivali <ivali>
-Responsibilities
-----------------
-- Declare available and loaded kernel modules (NVMe, USB, AMD KVM)
-- Define btrfs root, home, and nix subvolume mounts
-- Define vfat /boot partition and swap device
-- Set host platform and CPU microcode update
-#############################################################################
-
-## hosts/hosts.nix
-
-#############################################################################
-Host Registry
-Purpose
--------
-Aggregator that auto-imports per-host spec files from this directory.
-Each host file (e.g. prague.nix, tuscany.nix) returns a simple attrset
-with the host's identity, features, and config overrides.
-Adding a new host:
-1. Create hosts/<name>.nix with the host spec
-2. Run `ivali bootstrap host <name>` to generate hardware config
-3. Commit and push
-Host spec structure:
-{
-hostName      = "hostname";           # networking.hostName
-userName      = "username";           # Home Manager user
-repoPath      = "/home/user/repo";    # Path to this repo on the host
-tags          = [ "tag:..." ];        # Tailscale ACL tags
-tailnetDomain = "xxx.ts.net";         # Optional split DNS domain
-gitlabRunnerTags = [ "nixos", "..." ]; # GitLab runner tags
-sshAuthorizedKeys = [ "ssh-...", ... ]; # SSH public keys
-sopsKeyPath     = "/home/user/.config/sops/age/keys.txt";
-features = {
-secrets         = true;
-gitlabRunner    = true;
-bot             = true;
-tailscale       = true;
-tailscaleExitNode = true;
-ssh             = true;
-};
-config = { ... };                    # NixOS config overrides
-};
-#############################################################################
-
 ## hosts/prague.nix
 
 #############################################################################
 Prague — Host Spec
 Purpose
 -------
-Host spec for prague. Auto-discovered by hosts/hosts.nix aggregator.
+Host spec for prague, imported by flake.nix as nixosConfigurations.prague.
 Generated by: scripts/install-fresh-nixos.sh
-#############################################################################
-
-## hosts/testvm.nix
-
-#############################################################################
-Test VM — Minimal Test Host
-Purpose
--------
-Minimal host spec for testing ivali bootstrap host and NixOS VM tests.
-No services, no secrets, no Tailscale — SSH only.
-#############################################################################
-
-## hosts/tuscany.nix
-
-#############################################################################
-Tuscany — Secondary Laptop
-Purpose
--------
-Host spec for tuscany: secondary laptop. Copy this file and customize
-for a new host. Run `ivali bootstrap host tuscany` to generate the
-hardware configuration.
-Adding a new host:
-1. Copy this file (or create from scratch)
-2. Customize hostName, userName, features, config
-3. Run `ivali bootstrap host <name>` to generate hardware config
-4. Commit and push
 #############################################################################
 
 ## i18n/default.nix
@@ -2347,14 +2163,14 @@ Does NOT Own
 Lib
 Purpose
 -------
-Barrel module for repository-level Nix helper functions (host templates,
-hardware detection, auto-imports). Not auto-imported; import directly.
+Barrel module for repository-level Nix helper functions (hardware
+detection, auto-imports). Not auto-imported; import directly.
 Ownership
 ---------
 Willis Ivali <ivali>
 Responsibilities
 ----------------
-- Re-export hostTemplates, hardwareDetection, and autoImports helpers
+- Re-export hardwareDetection and autoImports helpers
 #############################################################################
 
 ## lib/auto-imports.nix
@@ -2662,7 +2478,7 @@ Persistent journald logging with compression and rate limiting.
 Optimized for low CPU usage.
 Ownership
 ---------
-services.journald.extraConfig
+services.journald.settings.Journal
 #############################################################################
 
 ## observability/lite.nix
@@ -3063,7 +2879,7 @@ Ownership
 options.ivali.secrets, sops.age.keyFile
 Does NOT Own
 ------------
-- Host-specific sops.secrets (generated by lib/host-templates/)
+- Host-specific sops.secrets (declared in hosts/prague/profile.nix)
 - Tailscale auth (security/tailscale.nix)
 #############################################################################
 
@@ -3085,14 +2901,31 @@ Does NOT Own
 - Packages (security/packages.nix)
 #############################################################################
 
+## security/tailscale-acl.nix
+
+#############################################################################
+Tailscale ACL Policy
+Purpose
+-------
+Manages the declarative Tailscale ACL policy file and provides a service
+to apply it via the Tailscale API.
+Ownership
+---------
+security/tailscale.nix (parent module)
+Responsibilities
+----------------
+- Deploy policy.hujson to /etc/tailscale/policy.hujson
+- Provide a systemd service to apply the policy via the Tailscale API
+#############################################################################
+
 ## security/tailscale.nix
 
 #############################################################################
 Security Tailscale
 Purpose
 -------
-Configures the Tailscale zero-trust networking daemon with optional exit
-node advertising, MagicDNS, Tailscale SSH, key expiry monitoring, and
+Configures Tailscale zero-trust networking with optional exit-node
+advertising, MagicDNS, Tailscale SSH, key-expiry monitoring, and
 Prometheus metrics collection.
 Ownership
 ---------
@@ -3100,10 +2933,12 @@ Willis Ivali <ivali>
 Responsibilities
 ----------------
 - Enable and configure Tailscale with auth key, tags, and routing features
-- Manage exit node routing (IP forwarding sysctl)
-- Monitor key expiry via daily systemd timer
-- Export Prometheus metrics (connection status, key expiry, MagicDNS)
-- Validate tag format at build time via assertions
+- Manage exit-node routing through kernel IP forwarding
+- Configure tailscaled systemd resilience and firewall backend selection
+- Monitor key expiry through a daily systemd timer
+- Optionally monitor MagicDNS resolution
+- Export connection, peer, key-expiry, and exit-node metrics
+- Validate advertised tag formats at evaluation time
 #############################################################################
 
 ## security/usb.nix
@@ -3136,6 +2971,59 @@ Responsibilities
 - nginx/    — Web server (future)
 - postgres/ — Database (future)
 - redis/    — Cache (future)
+#############################################################################
+
+## services/blocky/default.nix
+
+#############################################################################
+Services Blocky
+Purpose
+-------
+Barrel module for the Blocky DNS proxy/ad-blocker service.
+Auto-imports all files in this directory via lib/auto-imports.nix.
+Ownership
+---------
+Willis Ivali <ivali>
+Responsibilities
+----------------
+- Auto-import Blocky service sub-modules
+#############################################################################
+
+## services/blocky/config.nix
+
+#############################################################################
+Services Blocky — DNS Proxy & Ad-Blocker
+Purpose
+-------
+Privacy-focused DNS proxy with ad/tracker/malware blocking for the
+tailnet. Tailnet clients query port 53 on tailscale0, which nftables
+redirects to Blocky on 5335 (systemd-resolved owns 127.0.0.53:53).
+Prometheus metrics on port 4000.
+Ownership
+---------
+services/blocky
+Does NOT Own
+------------
+- Firewall policy (security/firewall.nix) — only the blocky ports on
+tailscale0 are opened here (mirrors desktop/remote-desktop/grd.nix).
+- AppArmor profile (security/apparmor.nix) — the blocky profile is
+defined there and attached here.
+- Prometheus scrape registration (observability/prometheus.nix) — the
+blocky job is owned by the observability module.
+Security model
+--------------
+* Blocky binds all interfaces on 5335 but the firewall only opens
+it on `tailscale0` — the same pattern used for SSH and RDP. The
+service stays unreachable from the public internet.
+* Runs with the nixpkgs hardened service config (DynamicUser,
+ProtectSystem=strict, NoNewPrivileges, SystemCallFilter) plus an
+AppArmor profile.
+Usage
+-----
+ivali.services.blocky = {
+enable = true;
+upstreams = [ "1.1.1.1" "9.9.9.9" ];
+};
 #############################################################################
 
 ## services/msmtp/default.nix
@@ -3544,6 +3432,20 @@ Responsibilities
 - Verify clipboard tools (wl-copy/wl-paste) are available
 - Verify SOPS secrets are provisioned for Bitwarden credentials
 - Verify bw status command works
+#############################################################################
+
+## tests/gitlab-token-rotate-smoke.nix
+
+#############################################################################
+GitLab Token Rotation — smoke test
+Purpose
+-------
+Exercises scripts/gitlab-token-rotate.sh against a mock GitLab API and
+asserts the rotation decision:
+- far-future expiry  -> no rotation request
+- near expiry        -> rotation request issued
+The publish path (sops re-encrypt, git push, reconciler trigger) is skipped
+via ROTATE_DRY_RUN=1.
 #############################################################################
 
 ## tests/home-manager-smoke.nix

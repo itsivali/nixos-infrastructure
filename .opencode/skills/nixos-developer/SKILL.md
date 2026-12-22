@@ -16,7 +16,7 @@ must remain modular, composable, reproducible, and always in a working state.
 - **`lib/auto-imports.nix`** — zero-touch auto-import: dropping a `.nix` file
   into a domain directory picks it up automatically. New modules need no
   registry edit.
-- **`hosts/`** — machine-specific and minimal (`prague.nix`, `tuscany.nix`).
+- **`hosts/`** — prague only: `prague.nix` (spec), `prague/hardware-configuration.nix`, `prague/profile.nix`.
   Only enable modules; no complex logic here.
 - **Domain modules** — `desktop/`, `networking/`, `security/`,
   `observability/`, `services/`, `automation/`, `boot/`, `storage/`, `system/`,

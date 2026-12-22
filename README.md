@@ -1285,19 +1285,26 @@ The `ivali` CLI should be preferred for higher-level diagnostics where an equiva
 
 # Host Management
 
-Hosts are represented as explicit infrastructure definitions.
-
-Current hosts may include:
+Prague is the only supported host. The flake exposes exactly one NixOS
+configuration, `nixosConfigurations.prague`, composed explicitly in
+`flake.nix` from three files:
 
 ```text
-prague
-tuscany
-testvm
+hosts/prague.nix                          host identity (hostname, user, repo path,
+                                          SOPS key, Tailscale and runner tags,
+                                          per-host option overrides)
+hosts/prague/hardware-configuration.nix   generated hardware config (disks, kernel
+                                          modules); no fallback, missing = eval error
+hosts/prague/profile.nix                  capabilities (secrets, Tailscale, SSH,
+                                          GitLab Runner, GitOps, observability, sudo)
 ```
 
-Additional hosts should be introduced through the repository's host architecture rather than by copying an existing configuration and manually modifying it.
+Tuscany and TestVM were retired. The `prague-only` flake check fails if a
+second `nixosConfigurations` output, a retired host spec, the old generic
+`hosts/hardware-configuration.nix` fallback or root-level module
+auto-discovery comes back.
 
-For a new host:
+Any change to Prague's host composition follows the same sequence:
 
 ```text
 Host definition

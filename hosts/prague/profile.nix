@@ -1,9 +1,11 @@
 ##############################################################################
 #
-# Laptop Host Template
+# Prague — Host Profile
 #
-# A proper NixOS module that reads hostSpec from specialArgs.
-# Generates complete laptop configuration from declarative host spec.
+# Prague's capabilities (secrets, Tailscale, SSH, GitLab Runner, GitOps,
+# observability, sudo policy), driven by the host spec in hosts/prague.nix
+# (passed as the hostSpec specialArg). Formerly the generic
+# lib/host-templates/laptop.nix; prague is its only consumer.
 #
 ##############################################################################
 

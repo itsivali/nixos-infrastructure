@@ -499,7 +499,7 @@ The system contains:
                                     ▼
                          ┌─────────────────────┐
                          │ HOST / HARDWARE     │
-                         │ Prague / Tuscany /… │
+                         │ Prague (only host)  │
                          └─────────────────────┘
 ```
 
@@ -2798,10 +2798,10 @@ The target system is:
                      ┌────────────────────────────────┐
                      │           HOSTS                │
                      ├────────────────────────────────┤
-                     │ Prague                         │
-                     │ Tuscany                        │
-                     │ Test VM / other hosts          │
-                     │ Oracle Edge                    │
+                     │ Prague (the only supported     │
+                     │ host; Tuscany and TestVM are   │
+                     │ retired, Oracle Edge is not    │
+                     │ part of the active flake)      │
                      └────────────────────────────────┘
 ```
 

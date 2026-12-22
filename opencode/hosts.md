@@ -1,17 +1,17 @@
 # Host Management
 
-## Host Registry
+## Host Spec
 
-Hosts are defined as per-host spec files (`hosts/<name>.nix`), auto-discovered
-by `hosts/hosts.nix` (the aggregator). Each host spec is a Nix attrset
-with the following structure:
+Prague is the only supported host. `flake.nix` imports its spec,
+`hosts/prague.nix`, explicitly as `nixosConfigurations.prague` (there is no
+host registry and no auto-discovery). The spec is a Nix attrset:
 
 ```nix
 {
-  hostName = "hostname";              # networking.hostName
-  userName = "username";              # Home Manager user
-  repoPath = "/home/user/repo";       # Path to this repo on the host
-  tags = [ "tag:admin" ];             # Tailscale ACL tags
+  hostName = "prague";                # networking.hostName
+  userName = "ivali";                 # Home Manager user
+  repoPath = "/home/ivali/repo";      # Path to this repo on the host
+  tags = [ "tag:personal" ];          # Tailscale ACL tags
   tailnetDomain = "xxx.ts.net";       # Optional split DNS domain
   gitlabRunnerTags = [ "nixos" ];     # GitLab Runner tags
   sshAuthorizedKeys = [ "ssh-..." ];  # SSH public keys
@@ -26,38 +26,25 @@ with the following structure:
 }
 ```
 
-## Adding a New Host
+Tuscany and TestVM were retired. The `prague-only` flake check fails if a
+second host output or a retired host spec comes back.
 
-### Method 1: Using ivali bootstrap
+## Reinstalling Prague
 
-1. Create `hosts/<name>.nix` with the host spec (see `hosts/default.nix` for template)
-2. Run:
+1. Boot into a fresh NixOS install
+2. Run the installer, which regenerates
+   `hosts/prague/hardware-configuration.nix` and keeps the existing spec:
    ```bash
-   ivali bootstrap host <name>
-   ```
-3. Review generated files
-4. Apply: `sudo nixos-rebuild switch --flake .#<name>`
-
-### Method 2: From Fresh NixOS
-
-1. Boot into fresh NixOS install
-2. Open terminal, run:
-   ```bash
-   curl -sSL <install-url> | bash -s -- --host <name>
-   ```
-   Or manually:
-   ```bash
-   sudo nixos-rebuild switch --flake .#<name>
+   scripts/install-fresh-nixos.sh --host prague
    ```
 
-## Host Template
+## Host Profile
 
-`lib/host-templates/laptop.nix` generates the full NixOS configuration
-from a host spec. It handles:
+`hosts/prague/profile.nix` (formerly `lib/host-templates/laptop.nix`) turns
+the spec into Prague's capabilities:
 
 - **Host identity**: `networking.hostName`
-- **User account**: Creates user with standard groups
-- **Sudo rules**: User gets NOPASSWD, GitLab Runner gets systemctl
+- **Sudo rules**: operator catch-all first, then NOPASSWD rules; GitLab Runner gets systemctl
 - **Git config**: Safe directory for the repo
 - **SOPS secrets**: All standard secrets (Tailscale, GitLab)
 - **GitLab Runner**: Configured with host-specific tags

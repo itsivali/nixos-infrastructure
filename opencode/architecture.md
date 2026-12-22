@@ -47,49 +47,29 @@ The system is declarative, self-healing, and remotely controllable via Telegram.
 
 ### Auto-Import
 
-`configuration.nix` uses `lib/auto-imports.nix` to discover and import all
-NixOS domain modules automatically. Any directory with a `default.nix` at
-the repo root is treated as a domain module.
+`configuration.nix` lists every NixOS domain module explicitly. A new
+top-level directory does not become active just because it has a
+`default.nix`; it must be added to the list (and to
+`architecture/domains.yaml`). Inside a domain, `lib/auto-imports.nix` still
+imports that domain's own sub-modules.
 
 ```
 configuration.nix
-  ├── auto-imports.nix reads repo root
-  ├── imports: boot/, networking/, security/, desktop/, ...
-  ├── imports: [ ./desktop, ./packages/system ]  (explicit)
-  └── auto-discovers: all other dirs with default.nix
+  └── imports: ./desktop, ./packages/system, ./automation, ./boot, ...
+               (explicit list; the prague-only flake check rejects
+                directory-listing discovery here)
 ```
 
-### Host Registry
+### Host Composition
 
-`hosts/hosts.nix` is an auto-aggregator that discovers per-host spec files
-from `hosts/*.nix` and builds the registry attrset:
+Prague is the only host. `flake.nix` defines `nixosConfigurations.prague`
+directly from:
 
-```nix
-{
-  prague = {
-    hostName = "prague";
-    userName = "ivali";
-    repoPath = "/home/ivali/nixos-infrastructure";
-    tags = [ "tag:admin" ];
-    tailnetDomain = "codlet-trench.ts.net";
-    features = { secrets = true; gitlabRunner = true; ... };
-    config = { ... };  # extra overrides
-  };
-}
-```
-
-### Template System
-
-`lib/host-templates/laptop.nix` is a NixOS module that reads `hostSpec`
-from `specialArgs` and generates the full configuration:
-- Host identity (networking.hostName)
-- User account
-- Sudo rules
-- Git system config
-- SOPS secrets definitions
-- GitLab Runner
-- Tailscale networking
-- SSH daemon
+- `hosts/prague.nix` — the host spec (identity), passed as `hostSpec`
+- `hosts/prague/hardware-configuration.nix` — the physical machine; no fallback
+- `hosts/prague/profile.nix` — capabilities driven by the spec: host
+  identity, sudo rules, Git system config, SOPS secrets, GitLab Runner,
+  Tailscale, SSH
 
 ## Data Flow
 

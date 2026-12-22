@@ -251,13 +251,7 @@ not fail the gate), so it can be used in CI and the GitOps reconciler.`,
 								})
 							}
 						}
-						hostsPath := filepath.Join(r.Root, "hosts", "hosts.nix")
-						if _, err := os.Stat(hostsPath); err != nil {
-							items = append(items, terminal.CheckItem{Label: "hosts.nix missing", Status: terminal.StatusFail})
-						} else {
-							items = append(items, terminal.CheckItem{Label: "hosts.nix present", Status: terminal.StatusPass})
-						}
-						return items
+						return append(items, pragueHostChecks(r.Root)...)
 					}(),
 				},
 				{
@@ -479,4 +473,19 @@ func runLintTool(name, root string) terminal.CheckStatus {
 		return terminal.StatusWarn
 	}
 	return terminal.StatusPass
+}
+
+// pragueHostChecks verifies prague's host files: the spec (identity), the
+// generated hardware configuration and the capability profile. flake.nix
+// imports all three directly; there is no fallback for a missing one.
+func pragueHostChecks(root string) []terminal.CheckItem {
+	var items []terminal.CheckItem
+	for _, rel := range []string{"hosts/prague.nix", "hosts/prague/hardware-configuration.nix", "hosts/prague/profile.nix"} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+			items = append(items, terminal.CheckItem{Label: rel + " missing", Status: terminal.StatusFail})
+		} else {
+			items = append(items, terminal.CheckItem{Label: rel + " present", Status: terminal.StatusPass})
+		}
+	}
+	return items
 }

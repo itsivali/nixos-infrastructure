@@ -475,6 +475,16 @@
               touch $out
             '';
 
+        # The manual break-glass path (ivali deploy -> scripts/rebuild.sh)
+        # takes the reconciler's deploy lock before doing anything.
+        rebuild-lock =
+          pkgs.runCommand "rebuild-lock"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.util-linux pkgs.gnugrep ]; }
+            ''
+              bash ${./tests/rebuild-lock.sh} ${./scripts}/rebuild.sh
+              touch $out
+            '';
+
         rollback-packaging =
           let
             script = nixosConfigurations.prague.config.systemd.services.rollback-on-failure.script;

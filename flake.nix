@@ -324,6 +324,42 @@
               touch $out
             '';
 
+        # GitOps privilege boundary (scripts/gitops-activate.sh). The
+        # reconciler is unprivileged and must not depend on sudo (it ran with
+        # NoNewPrivileges and no sudo on PATH, so activation always failed),
+        # nor mask failures as success; activation is a root unit started by
+        # a path unit on the request file. Evaluation-only.
+        gitops-privilege =
+          let
+            cfg = nixosConfigurations.prague.config;
+            reconciler = cfg.systemd.services.gitops-reconciler;
+            act = cfg.systemd.services.gitops-activate or null;
+            pathUnit = cfg.systemd.paths.gitops-activate or null;
+            failures =
+              lib.optional ((reconciler.serviceConfig.User or "root") == "root") "gitops-reconciler runs as root"
+              ++ lib.optional (!(reconciler.serviceConfig.NoNewPrivileges or false)) "gitops-reconciler lacks NoNewPrivileges"
+              ++ lib.optional (reconciler.serviceConfig ? SuccessExitStatus) "gitops-reconciler masks failures (SuccessExitStatus=${toString reconciler.serviceConfig.SuccessExitStatus})"
+              ++ lib.optional (builtins.any (p: lib.hasPrefix "nixos-rebuild" (p.pname or p.name or "")) reconciler.path) "gitops-reconciler still carries nixos-rebuild (activation belongs to gitops-activate)"
+              ++ lib.optional (lib.hasInfix "sudo " (builtins.readFile ./scripts/gitops-reconcile.sh)) "scripts/gitops-reconcile.sh still calls sudo"
+              ++ lib.optional (act == null) "no gitops-activate service"
+              ++ lib.optional (act != null && (act.serviceConfig.User or "root") != "root") "gitops-activate must run as root"
+              ++ lib.optional (pathUnit == null) "no gitops-activate path unit"
+              ++ lib.optional (pathUnit != null && !(lib.hasSuffix "/request.json" (pathUnit.pathConfig.PathExists or pathUnit.pathConfig.PathChanged or "")))
+                "gitops-activate.path does not watch the request file";
+          in
+          if failures == [ ] then
+            pkgs.runCommand "gitops-privilege" { } "touch $out"
+          else
+            throw "gitops-privilege: ${builtins.concatStringsSep "; " failures}";
+
+        gitops-activate =
+          pkgs.runCommand "gitops-activate"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.jq ]; }
+            ''
+              bash ${./tests/gitops-activate.sh} ${./scripts/gitops-activate.sh} ${./scripts/gitops-reconcile.sh}
+              touch $out
+            '';
+
         # A deploy that changes the display manager or wayland sessions is
         # staged with `nixos-rebuild boot` instead of switched under a live
         # graphical session (scripts/gitops-reconcile.sh).

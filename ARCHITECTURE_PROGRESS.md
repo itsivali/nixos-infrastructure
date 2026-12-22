@@ -1158,3 +1158,24 @@ system build. NOT DEPLOYED; runtime verification on prague pending
 - Documentation conflict resolved: MIGRATION-READINESS.md and
   STABILIZATION-MATRIX.md planned GNOME → KDE Plasma; superseded by the
   operator's Hyprland + Caelestia decision (banners added, history kept).
+
+---
+
+# 27. 2026-12-22 — GitOps privilege boundary (issue #92)
+
+**State:** IMPLEMENTED + VERIFIED (tests, eval checks). Not deployed.
+
+- The reconciler (User=ivali, NoNewPrivileges) could never activate: it had
+  no `sudo` on PATH, and setuid escalation is blocked anyway.
+  `SuccessExitStatus=1` reported every failed run as success.
+- Now: the root `gitops-activate.service` (scripts/gitops-activate.sh),
+  started by `gitops-activate.path` on a request file, is the only component
+  that runs switch-to-configuration. It accepts only a prague system closure
+  in the store, mode switch, boot or rollback, and a full commit SHA, and it
+  serialises activations with a lock. Rollback re-activates the exact
+  previous toplevel.
+- Deploy state records the full SHA (the decision compares it with origin).
+- Enforcement: the `gitops-privilege` eval check and the `gitops-activate`
+  test check.
+- Still open: scripts/rollback.sh (deployment-health) uses `--rollback`;
+  consolidation of the Go deployment engine (CONTEXT_HANDOFF.md).

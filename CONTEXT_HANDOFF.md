@@ -76,10 +76,16 @@ goes in sequential MRs through `ivali flow`.
    caelestia-shell, hyprpolkitagent and the Caelestia lock screen instead of
    gnome-shell, GDM and the GNOME lock. `ivali remote` was removed (GNOME
    Remote Desktop is retired).
-5. `scripts/rollback.sh` uses `nixos-rebuild switch --rollback` (one
-   generation back from the profile), which is wrong after a staged `boot`.
-   Route deployment-health rollbacks through gitops-activate with the
-   exact previous toplevel.
+5. Fixed (issue #98): `scripts/rollback.sh` returns to the exact previous
+   system: `ROLLBACK_TARGET` from the caller, otherwise the newest generation
+   older than the *running* one. It no longer uses `nixos-rebuild
+   --rollback`, which went one profile generation back, onto a system that
+   never ran after staged boots. Root callers activate directly, and the
+   unprivileged reconciler goes through gitops-activate. It is again the
+   single rollback authority (the reconciler calls it). The shared request
+   code is in `scripts/lib/gitops-activation.sh`. `rollback-on-failure` ran a
+   single-file copy, which would have lacked lib/; the `rollback-packaging`
+   check now enforces a whole-directory copy.
 6. Spec §11.2, not started: the web API ignores `REPO_DIR` (root is `"."`);
    check that every Go deploy path takes the lock; consolidate the Go
    deployment engine with the shell reconciler into one authority; HMAC

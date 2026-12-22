@@ -342,7 +342,7 @@
           pkgs.runCommand "gitops-deploy-decision"
             { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.jq ]; }
             ''
-              bash ${./tests/gitops-deploy-decision.sh} ${./scripts/gitops-reconcile.sh}
+              bash ${./tests/gitops-deploy-decision.sh} ${./scripts}/gitops-reconcile.sh
               touch $out
             '';
 
@@ -445,9 +445,36 @@
           pkgs.runCommand "gitops-activate"
             { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.jq ]; }
             ''
-              bash ${./tests/gitops-activate.sh} ${./scripts/gitops-activate.sh} ${./scripts/gitops-reconcile.sh}
+              bash ${./tests/gitops-activate.sh} ${./scripts/gitops-activate.sh} ${./scripts}/gitops-reconcile.sh
               touch $out
             '';
+
+        # rollback.sh returns to the exact previous system, not "one profile
+        # generation back" (tests/rollback-target.sh). It sources
+        # scripts/lib/, so every unit must run it from a copy of the whole
+        # scripts directory; a single-file store copy fails at startup.
+        rollback-target =
+          pkgs.runCommand "rollback-target"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.jq ]; }
+            ''
+              bash ${./tests/rollback-target.sh} ${./scripts}/rollback.sh
+              touch $out
+            '';
+
+        rollback-packaging =
+          let
+            script = nixosConfigurations.prague.config.systemd.services.rollback-on-failure.script;
+          in
+          pkgs.runCommand "rollback-packaging" { nativeBuildInputs = [ pkgs.gnugrep pkgs.coreutils ]; } ''
+            for f in $(grep -oE '/nix/store/[^ ]*/rollback\.sh|/nix/store/[^ ]*-rollback\.sh' <<'EOS'
+            ${script}
+            EOS
+            ); do
+              echo "rollback-on-failure runs $f"
+              [ -f "$(dirname "$f")/lib/gitops-activation.sh" ] || { echo "no lib/ beside $f"; exit 1; }
+            done
+            touch $out
+          '';
 
         # A deploy that changes the display manager or wayland sessions is
         # staged with `nixos-rebuild boot` instead of switched under a live
@@ -456,7 +483,7 @@
           pkgs.runCommand "gitops-activation-mode"
             { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.jq ]; }
             ''
-              bash ${./tests/gitops-activation-mode.sh} ${./scripts/gitops-reconcile.sh}
+              bash ${./tests/gitops-activation-mode.sh} ${./scripts}/gitops-reconcile.sh
               touch $out
             '';
 

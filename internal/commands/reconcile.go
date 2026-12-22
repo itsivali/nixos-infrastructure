@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"fmt"
-	"os/exec"
 
 	"github.com/spf13/cobra"
 
@@ -15,10 +14,10 @@ func CmdReconcile(a *app.App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "reconcile",
 		Short: "Trigger GitOps reconciliation",
-		Long: `Pull the latest configuration and deploy it.
-Routes through the operations deployment engine.
-
-This is equivalent to: git pull + ivali deploy`,
+		Long: `Ask the GitOps reconciler to deploy the GitOps branch head now instead of
+waiting for its timer. The reconciler fetches its own checkout, builds
+unprivileged and activates through gitops-activate; this command only starts
+it. Follow progress with: journalctl -fu gitops-reconciler`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !a.RequireRepo() {
 				return nil
@@ -30,20 +29,11 @@ This is equivalent to: git pull + ivali deploy`,
 			fmt.Println(t.Section("Reconcile"))
 			fmt.Println()
 
-			if !confirmAction(t, "Reconcile (pull + deploy)?") {
+			if !confirmAction(t, "Start the GitOps reconciler now?") {
 				fmt.Println("  " + t.Dim("Cancelled"))
 				fmt.Println()
 				return nil
 			}
-
-			// Pull latest changes
-			fmt.Printf("  %s\n", t.Dim("Pulling latest changes..."))
-			pull := exec.Command("git", "-C", root, "pull", "--ff-only")
-			if err := pull.Run(); err != nil {
-				fmt.Printf("  %s %s\n", t.Dim("Status:"), t.Code("git pull failed"))
-				return nil
-			}
-			fmt.Printf("  %s %s\n", t.Dim("Status:"), t.Code("git pull succeeded"))
 
 			// Create deployment service
 			audit := operations.NewAuditLogger()

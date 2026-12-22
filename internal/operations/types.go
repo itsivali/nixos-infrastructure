@@ -7,6 +7,7 @@ type DeploymentState string
 
 const (
 	StatePending           DeploymentState = "pending"
+	StateRequested         DeploymentState = "requested" // handed to the GitOps reconciler
 	StateValidating        DeploymentState = "validating"
 	StateLocked            DeploymentState = "locked"
 	StateResolving         DeploymentState = "resolving"

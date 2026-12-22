@@ -13,11 +13,10 @@ import (
 func CmdRebuild(a *app.App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rebuild",
-		Short: "Rebuild and activate the current system",
-		Long: `Build and activate a new configuration on the local system.
-Routes through the operations deployment engine.
-
-This is equivalent to: ivali deploy (with no commit argument)`,
+		Short: "Request a GitOps deploy of the branch head",
+		Long: `Ask the GitOps reconciler (the single deployment authority) to build and
+activate the GitOps branch head. For a manual rebuild of your working tree,
+use ivali deploy (scripts/rebuild.sh), which waits for the deploy lock.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !a.RequireRepo() {

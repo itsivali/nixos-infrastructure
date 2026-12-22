@@ -9,6 +9,16 @@ set -Eeuo pipefail
 REPO_DIR="${REPO_DIR:-/home/ivali/nixos-infrastructure}"
 HOST="${HOST_NAME:-$(hostname)}"
 
+# The GitOps reconciler holds this lock for a whole deploy. A manual rebuild
+# must not race it: two activations would fight over the system profile.
+DEPLOY_LOCK="${DEPLOY_LOCK:-/run/deploy.lock}"
+exec 7>>"$DEPLOY_LOCK"
+if ! flock -n 7; then
+  echo "rebuild.sh: the deploy lock (${DEPLOY_LOCK}) is held — a GitOps deploy is running." >&2
+  echo "rebuild.sh: wait for it (journalctl -fu gitops-reconciler) and try again." >&2
+  exit 1
+fi
+
 # -- Theme -------------------------------------------------------------------
 
 # shellcheck disable=SC2034

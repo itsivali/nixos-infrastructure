@@ -1202,7 +1202,7 @@ system build. NOT DEPLOYED; runtime verification on prague pending
 | # | Severity | Finding | Decision |
 |---|---|---|---|
 | 1 | Critical | `gitlab-runner` was in `nix.settings.trusted-users`, and the runner uses the shell executor, so every CI job had root-equivalent Nix trust | Fixed (#99): trusted = root + operator; `nix-trust` check |
-| 2 | High | Go deploy engine: `AcquireLock` never called; builds the working tree but records HEAD; activates with `sudo nixos-rebuild` | Delegate to the GitOps authority (separate MR) |
-| 3 | High | Go rollback: `nix-env --rollback --generation=N` or `nixos-rebuild --rollback` | Delegate to rollback.sh (separate MR) |
+| 2 | High | Go deploy engine: `AcquireLock` never called; builds the working tree but records HEAD; activates with `sudo nixos-rebuild` | Fixed (#100): `Deploy` only starts the GitOps reconciler (an explicit commit is refused; merge it instead). The manual break-glass `ivali deploy` (scripts/rebuild.sh) takes `/run/deploy.lock` first (`rebuild-lock` check) |
+| 3 | High | Go rollback: `nix-env --rollback --generation=N` or `nixos-rebuild --rollback` | Fixed (#100): `Rollback` runs rollback.sh, with `ROLLBACK_TARGET` set to the generation's exact system |
 | 4 | High | Operator sudo includes NOPASSWD `nixos-rebuild` (passwordless root) | Kept by operator decision |
 | 5 | Medium, latent (web API disabled on prague) | HMAC omits the body and has no nonce; the rate limiter trusts X-Forwarded-For; REPO_DIR is ignored | Fix before enabling the API (separate MR) |

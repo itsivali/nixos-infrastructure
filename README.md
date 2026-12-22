@@ -16,7 +16,7 @@ Reproducible. Secure. Observable. Testable. Recoverable. Operable.
 **Primary host:** `prague`
 **Primary user:** `ivali`
 **Operating system:** NixOS 26.11
-**Desktop:** GNOME / Wayland
+**Desktop:** Hyprland (UWSM) + Caelestia / Wayland
 **Architecture:** `x86_64-linux`
 **Control plane:** Go
 **Infrastructure model:** Declarative NixOS + Home Manager + GitOps + SRE principles
@@ -31,7 +31,7 @@ Reproducible. Secure. Observable. Testable. Recoverable. Operable.
 * [Technology Stack](#technology-stack)
 * [Repository Structure](#repository-structure)
 * [NixOS Architecture](#nixos-architecture)
-* [GNOME Desktop Architecture](#gnome-desktop-architecture)
+* [Desktop Architecture](#desktop-architecture)
 * [Linux and System Architecture](#linux-and-system-architecture)
 * [Control Plane](#control-plane)
 * [GitOps and Deployment](#gitops-and-deployment)
@@ -71,7 +71,7 @@ Everything that should be reproducible is represented as code:
 * Tailscale networking
 * SSH
 * secrets integration
-* GNOME desktop
+* Hyprland + Caelestia desktop
 * Wayland session
 * audio and Bluetooth
 * applications
@@ -269,7 +269,7 @@ The system follows this architectural model:
                     │              │               │
                     │       Linux / systemd       │
                     │              │               │
-                    │      GNOME / Wayland        │
+                    │  Hyprland + Caelestia       │
                     └──────────────┬───────────────┘
                                    │
                                    ▼
@@ -293,7 +293,7 @@ The fundamental invariant is:
 | Configuration       | Nix                                             |
 | Reproducibility     | Nix Flakes                                      |
 | User configuration  | Home Manager                                    |
-| Desktop             | GNOME                                       |
+| Desktop             | Hyprland + UWSM + Caelestia (Quickshell)    |
 | Display             | Wayland                                         |
 | Login               | GDM                                             |
 | Window system       | Mutter                                          |
@@ -337,7 +337,7 @@ The repository is organized by **architectural domain**, not merely by technolog
 ├── security/              # Firewall, SOPS, AppArmor, hardening
 ├── ssh/                   # SSH server/client configuration
 │
-├── desktop/               # GNOME / Wayland desktop
+├── desktop/               # Hyprland / UWSM desktop (system layer)
 ├── home/                  # Home Manager configuration
 ├── developer/             # Development environments
 ├── packages/              # Package sets
@@ -436,76 +436,49 @@ nix fmt
 
 ---
 
-# GNOME Desktop Architecture
+# Desktop Architecture
 
-GNOME is treated as a **first-class infrastructure domain**, not simply a collection of GUI packages.
-
-The desktop platform includes:
+Prague's desktop is **Hyprland + UWSM + Quickshell running the customised
+Caelestia shell**, themed with **Mokka** (Catppuccin Mocha, Mauve accent).
+GNOME, GDM and GNOME Remote Desktop are retired. The full ownership table,
+session flow, writable-file rules, keybindings, troubleshooting and recovery
+are in [`docs/DESKTOP.md`](docs/DESKTOP.md).
 
 ```text
-GNOME
-├── Mutter
-├── Wayland
-├── GDM
-├── XDG portals
-├── PipeWire
-├── WirePlumber
-├── Bluetooth
-├── NetworkManager integration
-├── AMD GPU acceleration
-├── Power management
-├── External displays
-├── Screen sharing
-├── Camera / microphone
-└── Application integration
+NixOS
+├── greetd + tuigreet            login (no autologin)
+├── UWSM                         session manager -> graphical-session.target
+│   └── Hyprland 0.56            compositor, Lua config (home/hyprland)
+│       └── XWayland             X11 compatibility
+├── Quickshell
+│   └── Caelestia (fork, pinned) bar, launcher, notifications, lock, idle,
+│                                settings (Display, Updates, Plugins, About)
+├── xdg-desktop-portal-hyprland  screencast, screenshots
+├── xdg-desktop-portal-gtk       file chooser
+├── hyprpolkitagent              polkit authentication
+├── gnome-keyring                secret service only
+├── PipeWire / WirePlumber       audio
+├── NetworkManager, Bluetooth, UPower, power-profiles-daemon
+└── amdgpu + Mesa                AMD Stoney APU (hosts/prague/graphics.nix)
 ```
 
-The current desktop direction is a polished GNOME environment with the **Garuda Mokka** visual design direction.
+Two flake checks enforce the design:
+
+- `desktop-session` (no GNOME/GDM, one display manager, one polkit agent, no
+  competing session manager or notification daemon, no Nix-owned shell state).
+- `hyprland-config` (Hyprland's own `--verify-config` on the generated config).
+
+The GitOps reconciler stages display-stack changes with `nixos-rebuild boot`
+instead of switching them under a live session.
 
 The desktop configuration should remain:
 
 * declarative
 * reproducible
 * resource-conscious
-* accessible remotely when required
 * integrated with Linux security
 * observable
 * recoverable
-
-Desktop changes should be tested at the appropriate levels.
-
-For example:
-
-```text
-Nix evaluation
-      ↓
-Package availability
-      ↓
-Configuration evaluation
-      ↓
-Desktop/session test
-      ↓
-Runtime verification
-      ↓
-User-facing validation
-```
-
-Desktop infrastructure includes special attention to:
-
-* PipeWire/WirePlumber
-* microphone and speaker routing
-* Bluetooth
-* Wayland
-* XDG portals
-* screen sharing
-* camera access
-* external monitors
-* suspend/resume
-* power management
-* GPU acceleration
-* GNOME application integration
-* browser integration
-* remote GUI access
 
 ---
 
@@ -1097,16 +1070,15 @@ AI agents must understand four major engineering domains:
 * boot
 * troubleshooting
 
-### GNOME
+### Desktop
 
-* GNOME Shell
-* Mutter
-* Wayland
-* GDM
+* Hyprland (Lua config) and UWSM
+* Quickshell / Caelestia (QML)
+* Wayland and XWayland
+* greetd
 * portals
 * PipeWire
 * WirePlumber
-* GNOME configuration
 * desktop performance
 * application integration
 
@@ -1530,9 +1502,9 @@ Major areas of ongoing development include:
 * stronger NixOS test coverage
 * automated generation validation
 
-### GNOME
+### Desktop
 
-* polished GNOME environment
+* polished Hyprland + Caelestia environment
 * Catppuccin Mocha Mauve visual system
 * Wayland-first configuration
 * PipeWire/WirePlumber reliability

@@ -23,17 +23,17 @@ nix_imports:
     type: import
     severity: allowed
 
-  - source: home/gnome/desktop.nix
+  - source: home/hyprland/default.nix
     target: shared.theme
     type: import
     severity: allowed
 
-  - source: home/gnome/extensions.nix
+  - source: home/caelestia/default.nix
     target: shared.theme
     type: import
     severity: allowed
 
-  - source: desktop/login/gdm.nix
+  - source: home/desktop/default.nix
     target: shared.theme
     type: import
     severity: allowed

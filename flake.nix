@@ -25,6 +25,17 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # The customised Caelestia shell QML (weather picker, touchpad scroll
+    # accumulation, lock-screen notification clearing, plugin loader,
+    # Updates/Display/About pages). Not a flake: home/caelestia layers this
+    # tree over nixpkgs' caelestia-shell, which supplies the compiled
+    # Caelestia QML plugin, m3shapes, the extras library and the CLI.
+    # Pinned in flake.lock; bump with `nix flake update caelestia-shell`.
+    caelestia-shell = {
+      url = "github:itsivali/caelestia-shell";
+      flake = false;
+    };
+
   };
 
   outputs =
@@ -80,6 +91,9 @@
             # Prague's capabilities: secrets, Tailscale, SSH, GitLab Runner,
             # GitOps, observability, sudo policy.
             ./hosts/prague/profile.nix
+
+            # Prague's GPU (AMD Stoney APU, amdgpu + Mesa).
+            ./hosts/prague/graphics.nix
 
             # Feed the Go-built tools into the local binary cache module.
             # (Done here rather than via specialArgs so the caching module
@@ -168,6 +182,97 @@
       # Checks (NixOS smoke tests for nix flake check)
       # ─────────────────────────────────────────────
       checks.${system} = {
+        # The desktop is NixOS -> Hyprland (UWSM) -> Quickshell -> Caelestia,
+        # with one owner per responsibility (docs/DESKTOP.md). Guards
+        # against GNOME/GDM coming back, a second display manager, a
+        # competing session manager (Home Manager's Hyprland systemd
+        # integration), the GNOME portal backend, duplicate polkit agents or
+        # notification daemons, autologin, and Home Manager owning files the
+        # shell writes at runtime. Evaluation-only: nothing is built.
+        desktop-session =
+          let
+            cfg = nixosConfigurations.prague.config;
+            hm = cfg.home-manager.users.${defaultUsername};
+            names = ps: map (p: p.pname or p.name or "") ps;
+            sysPkgs = names cfg.environment.systemPackages;
+            hmPkgs = names hm.home.packages;
+            portals = names cfg.xdg.portal.extraPortals;
+            userUnits = builtins.attrNames hm.systemd.user.services;
+            polkitAgents = builtins.filter (n: lib.hasInfix "polkit" n) userUnits;
+            caelestiaUnit = hm.systemd.user.services.caelestia-shell or null;
+            greetd = if cfg.services.greetd.enable then cfg.services.greetd.settings else { };
+            greeter = greetd.default_session.command or "";
+            managedFiles = builtins.attrNames hm.xdg.configFile ++ builtins.attrNames hm.home.file
+              ++ builtins.attrNames hm.xdg.stateFile or [ ] ++ builtins.attrNames hm.xdg.dataFile;
+            runtimeWritable = [ "caelestia/shell.json" "caelestia/hypr-user.lua" "caelestia/plugins.json" "caelestia/scheme.json" ];
+            failures =
+              lib.optional cfg.services.desktopManager.gnome.enable "GNOME desktop is enabled"
+              ++ lib.optional cfg.services.displayManager.gdm.enable "GDM is enabled"
+              ++ lib.optional (cfg.services.displayManager.sddm.enable || cfg.services.xserver.displayManager.lightdm.enable) "a second display manager is enabled"
+              ++ map (n: "GNOME shell package installed: ${n}") (builtins.filter (n: builtins.elem n [ "gnome-shell" "mutter" "gnome-session" ]) sysPkgs)
+              ++ lib.optional (!cfg.programs.hyprland.enable) "programs.hyprland is not enabled"
+              ++ lib.optional (!cfg.programs.hyprland.withUWSM) "Hyprland is not started through UWSM"
+              ++ lib.optional (!cfg.programs.hyprland.xwayland.enable) "XWayland is disabled"
+              ++ lib.optional (!cfg.services.greetd.enable) "greetd is not the login manager"
+              ++ lib.optional (!lib.hasInfix "tuigreet" greeter) "greetd default session is not tuigreet (${greeter})"
+              ++ lib.optional (greetd ? initial_session) "greetd autologin (initial_session) is configured"
+              ++ lib.optional (cfg.services.displayManager.autoLogin.enable or false) "display-manager autologin is enabled"
+              ++ lib.optional (builtins.elem "xdg-desktop-portal-gnome" portals) "GNOME portal backend registered"
+              ++ lib.optional (!builtins.elem "xdg-desktop-portal-gtk" portals) "no GTK portal (file chooser fallback)"
+              ++ lib.optional (hm.wayland.windowManager.hyprland.enable && hm.wayland.windowManager.hyprland.systemd.enable) "Home Manager Hyprland systemd integration competes with UWSM"
+              ++ lib.optional (!(hm.xdg.configFile ? "hypr/hyprland.lua")) "no Home Manager hypr/hyprland.lua"
+              ++ lib.optional (builtins.length polkitAgents != 1) "expected exactly one polkit agent user service, got ${builtins.toJSON polkitAgents}"
+              ++ map (n: "competing notification daemon installed: ${n}") (builtins.filter (n: builtins.elem n [ "dunst" "mako" "swaynotificationcenter" ]) (sysPkgs ++ hmPkgs))
+              ++ lib.optional (caelestiaUnit == null) "no caelestia-shell user service"
+              ++ lib.optional (caelestiaUnit != null && !(builtins.elem "graphical-session.target" (caelestiaUnit.Install.WantedBy or [ ])))
+                "caelestia-shell is not wanted by graphical-session.target"
+              ++ lib.optional (caelestiaUnit != null && !(builtins.elem "graphical-session.target" (caelestiaUnit.Unit.PartOf or [ ])))
+                "caelestia-shell does not stop with graphical-session.target"
+              ++ map (f: "Home Manager manages runtime-writable ${f} (read-only store symlink)")
+                (builtins.filter (f: builtins.any (w: lib.hasSuffix w f) runtimeWritable) managedFiles)
+              ++ lib.optional (!cfg.services.gnome.gnome-keyring.enable) "secret service (gnome-keyring) disabled"
+              ++ lib.optional (!cfg.hardware.bluetooth.enable) "Bluetooth disabled"
+              ++ lib.optional (!cfg.services.upower.enable) "UPower disabled (battery state for the shell)"
+              ++ lib.optional (!cfg.services.power-profiles-daemon.enable) "power-profiles-daemon disabled";
+          in
+          if failures == [ ] then
+            pkgs.runCommand "desktop-session" { } "touch $out"
+          else
+            throw "desktop-session: ${builtins.concatStringsSep "; " failures}";
+
+        # tuigreet must offer exactly one session: Hyprland through UWSM. The
+        # plain hyprland.desktop entry (installed by programs.hyprland) starts
+        # the compositor without UWSM, so graphical-session.target, the shell
+        # and the polkit agent would never start. Builds a directory listing.
+        greeter-sessions =
+          let
+            dir = nixosConfigurations.prague.config.ivali.desktop.hyprland.greeterSessions;
+          in
+          pkgs.runCommand "greeter-sessions" { } ''
+            got="$(ls ${dir} | tr '\n' ' ')"
+            echo "greeter sessions: $got"
+            [ "$got" = "hyprland-uwsm.desktop " ] || { echo "expected only hyprland-uwsm.desktop"; exit 1; }
+            grep -q '^Exec=.*uwsm start' ${dir}/hyprland-uwsm.desktop
+            touch $out
+          '';
+
+        # Hyprland rejects unknown config keys and malformed dispatchers only
+        # at parse time, so run its own verifier on the generated config.
+        # This one builds (it is cheap: no compilation).
+        hyprland-config =
+          let
+            cfg = nixosConfigurations.prague.config;
+            hm = cfg.home-manager.users.${defaultUsername};
+            lua = hm.xdg.configFile."hypr/hyprland.lua".source;
+          in
+          pkgs.runCommand "hyprland-config" { nativeBuildInputs = [ cfg.programs.hyprland.package ]; } ''
+            export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR
+            Hyprland --verify-config -c ${lua} > log 2>&1 || true
+            sed -n '/Config parsing result/,$p' log
+            grep -q '^config ok$' log
+            touch $out
+          '';
+
         # Prague is the only supported host (ARCHITECTURE.md, Host
         # composition). Guards against a second nixosConfigurations output,
         # a retired host spec coming back, the generic hardware fallback
@@ -216,6 +321,17 @@
             { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.jq ]; }
             ''
               bash ${./tests/gitops-deploy-decision.sh} ${./scripts/gitops-reconcile.sh}
+              touch $out
+            '';
+
+        # A deploy that changes the display manager or wayland sessions is
+        # staged with `nixos-rebuild boot` instead of switched under a live
+        # graphical session (scripts/gitops-reconcile.sh).
+        gitops-activation-mode =
+          pkgs.runCommand "gitops-activation-mode"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.jq ]; }
+            ''
+              bash ${./tests/gitops-activation-mode.sh} ${./scripts/gitops-reconcile.sh}
               touch $out
             '';
 

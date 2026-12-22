@@ -16,7 +16,7 @@
 # Does NOT Own
 # ------------
 # - Firewall policy (security/firewall.nix) — only the blocky ports on
-#   tailscale0 are opened here (mirrors desktop/remote-desktop/grd.nix).
+#   tailscale0 are opened here (the same tailscale0-only pattern as the other tailnet services).
 # - AppArmor profile (security/apparmor.nix) — the blocky profile is
 #   defined there and attached here.
 # - Prometheus scrape registration (observability/prometheus.nix) — the

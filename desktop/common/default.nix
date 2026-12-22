@@ -29,8 +29,6 @@
     ./audio.nix
     ./environment.nix
     ./fonts.nix
-    ./gpu.nix
     ./packages.nix
-    ./portals.nix
   ];
 }

@@ -215,11 +215,15 @@ else
   warn "xdg-desktop-portal" "not active (screen sharing may not work)"
 fi
 
-if systemctl --user is-active xdg-desktop-portal-gnome.service >/dev/null 2>&1; then
-  ok "xdg-desktop-portal-gnome" "active"
-else
-  warn "xdg-desktop-portal-gnome" "not active (GNOME portal backend missing)"
-fi
+# Hyprland backend (screencast, screenshots); GTK backend (file chooser).
+# Both are D-Bus activated, so "inactive" before first use is normal.
+for backend in xdg-desktop-portal-hyprland xdg-desktop-portal-gtk; do
+  if systemctl --user is-active "${backend}.service" >/dev/null 2>&1; then
+    ok "$backend" "active"
+  else
+    warn "$backend" "not active yet (D-Bus activated on first portal request)"
+  fi
+done
 
 echo
 echo "═══════════════════════════════════════════════════════════════"

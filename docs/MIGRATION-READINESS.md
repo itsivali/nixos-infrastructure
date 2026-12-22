@@ -1,5 +1,14 @@
 # Migration Readiness — GNOME → KDE Plasma + Elixir/OTP Refactor
 
+> **Superseded 2026-12-22 (issue #91).** The desktop migration target changed
+> by operator decision from GNOME → KDE Plasma to **GNOME → Hyprland (UWSM) +
+> Caelestia**. That migration is implemented and evaluated/built, but not yet
+> runtime-verified on prague; see [`DESKTOP.md`](DESKTOP.md) (first-login
+> checklist). The KDE plan below is kept as history; its stabilization
+> invariants (preserve audio, Bluetooth, portals, Firefox profile,
+> recoverability) still apply to the Hyprland migration. The Go → Elixir/OTP
+> track is unaffected.
+
 **Status:** `NOT READY`
 **Migration authorization:** `BLOCKED`
 **Primary migration:** GNOME → KDE Plasma

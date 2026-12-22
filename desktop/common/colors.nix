@@ -22,17 +22,17 @@ in
   options.ivali.desktop.common.colors = {
     background = lib.mkOption {
       type = lib.types.str;
-      default = "30,30,46";
+      default = mokka.base.background;
       description = "Mokka base background color (RGB)";
     };
     foreground = lib.mkOption {
       type = lib.types.str;
-      default = "205,214,244";
+      default = mokka.base.foreground;
       description = "Mokka base foreground color (RGB)";
     };
     accent = lib.mkOption {
       type = lib.types.str;
-      default = "203,166,247";
+      default = mokka.base.accent;
       description = "Mokka Mauve accent color (RGB)";
     };
   };

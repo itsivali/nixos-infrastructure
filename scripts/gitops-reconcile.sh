@@ -148,12 +148,51 @@ write_deploy_state() {
 }
 
 # Print the commit SHA of the last *successful* deployment, or nothing.
-# Reads the structured state written by write_deploy_state() above.
+# Reads the structured state written by write_deploy_state() above. A
+# "staged" deploy (installed with `nixos-rebuild boot`, active after the
+# next reboot) counts: re-staging it every cycle would only re-notify.
 gitops_deployed_sha() {
   local state_file="${1:-/var/lib/deployment/last-deploy.json}"
   [[ -f "$state_file" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
-  jq -r 'select(.state == "complete") | .commit_sha // empty' "$state_file" 2>/dev/null || true
+  jq -r 'select(.state == "complete" or .state == "staged") | .commit_sha // empty' "$state_file" 2>/dev/null || true
+}
+
+# Print "boot" when activating <new_toplevel> over <current_system> would
+# change the login stack under a live graphical session, else "switch".
+# Args: <current_system> <new_toplevel>
+#
+# Compared: the resolved display-manager.service unit (which display
+# manager runs and with what configuration) and the installed wayland
+# session entries. `switch` with a different display manager stops the old
+# one, which ends the user's graphical session mid-work (GNOME -> Hyprland
+# migration, 2026-12-22); `boot` installs the generation as the default and
+# it activates on the next reboot, with the previous generation still in
+# the boot menu.
+gitops_activation_mode() {
+  local current="${1:-}" new="${2:-}"
+  local unit="etc/systemd/system/display-manager.service"
+  local sessions="sw/share/wayland-sessions"
+  [[ -d "$current" ]] || { echo boot; return 0; }
+
+  local cur_dm new_dm
+  cur_dm="$(readlink -f "$current/$unit" 2>/dev/null || true)"
+  new_dm="$(readlink -f "$new/$unit" 2>/dev/null || true)"
+  [[ -e "$current/$unit" ]] || cur_dm=""
+  [[ -e "$new/$unit" ]] || new_dm=""
+  if [[ "$cur_dm" != "$new_dm" ]]; then
+    echo boot
+    return 0
+  fi
+
+  if ! diff -rq "$current/$sessions" "$new/$sessions" >/dev/null 2>&1; then
+    if [[ -e "$current/$sessions" || -e "$new/$sessions" ]]; then
+      echo boot
+      return 0
+    fi
+  fi
+
+  echo switch
 }
 
 # Return 0 when a deploy must run, 1 when the running system is already at the
@@ -418,7 +457,7 @@ step_ok
 ###########################################################################
 
 step "Build system"
-if ! nix build ".#nixosConfigurations.${HOST}.config.system.build.toplevel"; then
+if ! NEW_TOPLEVEL="$(nix build --no-link --print-out-paths ".#nixosConfigurations.${HOST}.config.system.build.toplevel")"; then
   notify "❌ Build failed on ${HOST} (${SHORT_SHA})"
   step_fail
   exit 1
@@ -452,6 +491,27 @@ step_ok
 ###########################################################################
 # Activate
 ###########################################################################
+
+ACTIVATION="$(gitops_activation_mode /run/current-system "$NEW_TOPLEVEL")"
+
+if [[ "$ACTIVATION" == "boot" ]]; then
+  # The login stack changes: stage the generation for the next boot instead
+  # of swapping the display manager under the running session. Nothing on
+  # the running system changes, so there is nothing to health-check yet.
+  step "Stage for next boot (sudo nixos-rebuild boot) — display stack changed"
+  if ! sudo nixos-rebuild boot --flake ".#${HOST}" --show-trace; then
+    notify "❌ Staging (nixos-rebuild boot) failed on ${HOST} (${SHORT_SHA})"
+    write_deploy_state "failed" "$SHORT_SHA" "nixos-rebuild boot failed"
+    step_fail
+    exit 1
+  fi
+  step_ok
+  notify_desktop "Reboot to finish update" "${HOST} → ${SHORT_SHA}: the login/desktop stack changed; it activates on the next reboot" normal system-reboot
+  notify "🔁 ${HOST}: ${SHORT_SHA} staged for the next boot (display stack changed). Reboot to activate; the previous generation stays in the boot menu."
+  write_deploy_state "staged" "$SHORT_SHA"
+  log "Staged for next boot (${ACTIVATION}); reboot to activate."
+  exit 0
+fi
 
 step "Activate (sudo nixos-rebuild switch)"
 if ! sudo nixos-rebuild switch --flake ".#${HOST}" --show-trace; then

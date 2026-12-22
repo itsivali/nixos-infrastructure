@@ -6,7 +6,7 @@
 # -------
 # Modern Neovim configuration via Home Manager. Provides a full IDE-like
 # experience with LSP, completion, treesitter, fuzzy finding, file tree,
-# git integration, and Gruvbox theme matching the GNOME desktop.
+# git integration, and Gruvbox theme.
 #
 # Ownership
 # ---------

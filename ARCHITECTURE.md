@@ -611,7 +611,7 @@ Core domains include:
 | `networking`     | Interfaces, DNS, routing, network integration   |
 | `security`       | Hardening, authorization, firewall, isolation   |
 | `ssh`            | SSH server/client and remote access policy      |
-| `desktop`        | GNOME/session/display integration               |
+| `desktop`        | Hyprland/UWSM/greetd session, portals, display  |
 | `home`           | Home Manager/user environment                   |
 | `developer`      | Development environment                         |
 | `packages`       | Package composition                             |
@@ -640,11 +640,10 @@ Examples:
 
 ```text
 desktop
-gnome
+hyprland
 tailscale
 exit-node
 remote-admin
-remote-desktop
 gitops
 monitoring
 backup
@@ -833,7 +832,7 @@ Owns:
 
 Owns:
 
-* GNOME/session;
+* Hyprland/UWSM session and the Caelestia shell;
 * display manager;
 * portals;
 * graphical integration;
@@ -1106,7 +1105,6 @@ Management      Egress       Tailnet
 Contains:
 
 * SSH;
-* GNOME Remote Desktop;
 * administrative APIs;
 * maintenance access.
 
@@ -2815,11 +2813,11 @@ The target system is:
        ┌────────────────────────┼────────────────────────┐
        │                        │                        │
        ▼                        ▼                        ▼
-   GNOME Desktop           Remote Access           Gateway
+   Hyprland Desktop        Remote Access           Gateway
        │                        │                        │
        │                     Tailscale                  │
        │                        │                        │
-       │                  SSH / GNOME RDP               │
+       │                       SSH                      │
        │                        │                        │
        │                     tmux                       │
        │                                                 │

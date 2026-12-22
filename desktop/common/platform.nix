@@ -6,7 +6,7 @@
 # -------
 # Declare the generic desktop-enable option that gates the shared desktop
 # foundation (audio, portals, environment) so it applies to whichever desktop
-# environment is active, rather than being coupled to GNOME's enable flag.
+# environment is active, rather than being coupled to one desktop's flag.
 #
 # Ownership
 # ---------
@@ -15,13 +15,13 @@
 # Responsibilities
 # ----------------
 # - ivali.desktop.enable is set to true by any enabled desktop environment
-#   (GNOME) and consumed by the shared common/* modules.
+#   (desktop/hyprland) and consumed by the shared common/* modules.
 # - Prevent the shared foundation from silently disabling when a host switches
 #   from one environment to another.
 #
 # Usage
 # -----
-#   ivali.desktop.gnome.enable = true;   # sets ivali.desktop.enable = true
+#   ivali.desktop.hyprland.enable = true;   # sets ivali.desktop.enable = true
 #
 ##############################################################################
 

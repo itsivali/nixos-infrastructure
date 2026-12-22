@@ -1,10 +1,14 @@
 ##############################################################################
 #
-# Theme — Mokka (KDE Color Scheme)
+# Theme — Mokka (design tokens)
 #
 # Purpose
 # -------
-# Catppuccin Mocha Mauve color scheme for KDE Plasma.
+# The one source of truth for prague's Mokka design system: Catppuccin Mocha
+# with the Mauve accent. `palette` is the Catppuccin Mocha hex palette,
+# `tokens` maps it to semantic roles (consumed by home/hyprland borders,
+# home/caelestia's shell scheme, foot and GTK); the RGB attrsets below are
+# the same colours in the comma form the Plymouth and terminal generators use.
 # Derived from the upstream Garuda Mokka repository:
 #   https://gitlab.com/garuda-linux/themes-and-settings/settings/garuda-mokka
 #   File: usr/share/color-schemes/Mokka.colors
@@ -18,6 +22,55 @@
 {
   # KDE color scheme name (matches the installed .colors file name)
   name = "Mokka";
+
+  # Catppuccin Mocha (hex, no leading #)
+  palette = {
+    crust = "11111b";
+    mantle = "181825";
+    base = "1e1e2e";
+    surface0 = "313244";
+    surface1 = "45475a";
+    surface2 = "585b70";
+    overlay0 = "6c7086";
+    overlay1 = "7f849c";
+    overlay2 = "9399b2";
+    subtext0 = "a6adc8";
+    subtext1 = "bac2de";
+    text = "cdd6f4";
+    lavender = "b4befe";
+    blue = "89b4fa";
+    sapphire = "74c7ec";
+    sky = "89dceb";
+    teal = "94e2d5";
+    green = "a6e3a1";
+    yellow = "f9e2af";
+    peach = "fab387";
+    maroon = "eba0ac";
+    red = "f38ba8";
+    mauve = "cba6f7";
+    pink = "f5c2e7";
+    flamingo = "f2cdcd";
+    rosewater = "f5e0dc";
+  };
+
+  # Semantic roles (hex). Accent is Mauve.
+  tokens = {
+    background = "1e1e2e"; # base
+    surface = "181825"; # mantle
+    surfaceElevated = "313244"; # surface0
+    foreground = "cdd6f4"; # text
+    foregroundSecondary = "bac2de"; # subtext1
+    foregroundMuted = "a6adc8"; # subtext0
+    accent = "cba6f7"; # mauve
+    accentForeground = "1e1e2e"; # base
+    border = "45475a"; # surface1
+    focus = "cba6f7"; # mauve
+    success = "a6e3a1"; # green
+    warning = "f9e2af"; # yellow
+    error = "f38ba8"; # red
+    selection = "585b70"; # surface2
+    opacity = 0.95; # inactive-window / panel transparency
+  };
 
   # Catppuccin Mocha base palette (RGB values)
   base = {

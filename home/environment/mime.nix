@@ -40,5 +40,13 @@
     # ── Media (mpv) ────────────────────────────────────────────────────
     "video/*" = "mpv.desktop";
     "audio/*" = "mpv.desktop";
+    "inode/directory" = "org.gnome.Nautilus.desktop";
+    "image/*" = "org.gnome.eog.desktop";
+    "application/pdf" = "org.gnome.Evince.desktop";
+    "text/plain" = "org.gnome.TextEditor.desktop";
+    "text/markdown" = "org.gnome.TextEditor.desktop";
+    "text/x-markdown" = "org.gnome.TextEditor.desktop";
+    "text/csv" = "org.gnome.TextEditor.desktop";
+    "x-scheme-handler/terminal" = "foot.desktop";
   };
 }

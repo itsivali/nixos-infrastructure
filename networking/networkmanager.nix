@@ -73,7 +73,7 @@
         DNSSEC = "allow-downgrade";
         DNSOverTLS = "opportunistic";
 
-        # mDNS on for local network discovery (GNOME Nearby/streaming),
+        # mDNS on for local network discovery (casting/streaming),
         # LLMNR off (mDNS covers the same use case more securely).
         MulticastDNS = true;
         LLMNR = false;

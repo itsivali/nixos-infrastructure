@@ -10,16 +10,25 @@
 #   - Concurrency control (flock) so two paths cannot race nixos-rebuild
 #   - Hysteresis (cooldown): refuses to re-rollback within 15 minutes of a
 #     previous rollback, breaking a tight rollback → fail → rollback loop.
-#   - The single nixos-rebuild switch --rollback invocation.
+#   - Choosing the rollback target: the exact system that ran before the
+#     failed activation (ROLLBACK_TARGET, given by the caller), else the
+#     newest generation older than the *running* one. Never "one profile
+#     generation back": after staged boots the profile is ahead of the
+#     running system, so that would activate a system that never ran.
+#   - Activating it: directly as root, otherwise through the root
+#     gitops-activate service (the reconciler is unprivileged).
 #   - Post-rollback health gate + operator notification.
 #
-# All other rollback paths MUST call this script; they must not invoke
-# nixos-rebuild --rollback themselves.
+# All other rollback paths MUST call this script; they must not activate a
+# previous generation themselves.
 #
 # Environment:
 #   GITOPS_WORKTREE  — path to the GitOps checkout (default: /var/lib/gitops)
 #   HOST_NAME        — override hostname detection
 #   COOLDOWN_SECONDS — minimum seconds between rollbacks (default: 900)
+#   ROLLBACK_TARGET  — exact system toplevel to return to (optional)
+#   ROLLBACK_COMMIT  — commit of the failed deploy (unprivileged callers;
+#                      default: the last deploy record)
 
 set -Eeuo pipefail
 
@@ -43,6 +52,66 @@ log() { echo "[$(date -Iseconds)] $*"; }
 notify() {
   if [[ -x "$NOTIFY" ]]; then "$NOTIFY" "$1" || true; fi
 }
+
+# rollback_target <running-system> <profiles-dir> <explicit-target>
+# Print the system to roll back to; return 1 when there is none.
+rollback_target() {
+  local running="$1" profiles="$2" explicit="$3"
+  if [[ -n "$explicit" ]]; then
+    echo "$explicit"
+    return 0
+  fi
+
+  local link n running_gen="" best="" best_gen=-1
+  for link in "$profiles"/system-*-link; do
+    [[ -e "$link" ]] || continue
+    n="${link##*/system-}"
+    n="${n%-link}"
+    [[ "$n" =~ ^[0-9]+$ ]] || continue
+    [[ "$(readlink -f "$link")" == "$running" ]] && running_gen="$n"
+  done
+  [[ -n "$running_gen" ]] || return 1
+
+  for link in "$profiles"/system-*-link; do
+    n="${link##*/system-}"
+    n="${n%-link}"
+    [[ "$n" =~ ^[0-9]+$ ]] || continue
+    if (( n < running_gen && n > best_gen )); then
+      best_gen="$n"
+      best="$(readlink -f "$link")"
+    fi
+  done
+  [[ -n "$best" ]] || return 1
+  echo "$best"
+}
+
+# Activate <target> as the running and boot-default system (root only).
+rollback_activate_direct() {
+  local target="$1"
+  nix-env -p /nix/var/nix/profiles/system --set "$target" \
+    && "$target/bin/switch-to-configuration" switch
+}
+
+# rollback_activate <target>: root activates directly; an unprivileged
+# caller (the GitOps reconciler) asks the root gitops-activate service.
+rollback_activate() {
+  local target="$1"
+  if [[ "${ROLLBACK_UID:-$(id -u)}" -eq 0 ]]; then
+    rollback_activate_direct "$target"
+  else
+    gitops_request_activation "$target" rollback "${ROLLBACK_COMMIT:?unprivileged rollback needs ROLLBACK_COMMIT}"
+  fi
+}
+
+# Activation requests to the root gitops-activate service.
+# shellcheck source=lib/gitops-activation.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/gitops-activation.sh"
+
+# Sourcing guard: tests source this file for its functions; the rollback
+# itself must never run on source.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0 2>/dev/null || exit 0
+fi
 
 ###########################################################################
 # Concurrency control — single flyweight for all rollback callers
@@ -71,51 +140,37 @@ if [[ -f "$LAST" ]]; then
 fi
 
 ###########################################################################
-# Capture current generation
+# Choose the target and roll back
 ###########################################################################
-# NOTE: this script is invoked from the unprivileged `ivali` user by the
-# GitOps reconciler's health gate (gitops-reconcile.sh:411), so it MUST NOT
-# use `nix-env --list-generations` here: that opens the root-owned
-# /nix/var/nix/profiles/system.lock for writing and dies with
-# "Permission denied". The system profile symlink is world-readable, so
-# `readlink` extracts the active generation number without any privilege.
-# (The actual `nixos-rebuild switch --rollback` below still escalates via
-# sudo — see the id -u branch.)
-
+# readlink only: the profile symlinks are world-readable, while
+# `nix-env --list-generations` needs the root-owned profile lock.
 CURRENT_GEN="$(
   readlink /nix/var/nix/profiles/system \
     | sed -E 's/.*system-([0-9]+)-link.*/\1/'
 )"
-log "Rolling back from generation ${CURRENT_GEN}..."
+RUNNING="$(readlink -f /run/current-system)"
 
-###########################################################################
-# Roll back
-###########################################################################
+if ! TARGET="$(rollback_target "$RUNNING" /nix/var/nix/profiles "${ROLLBACK_TARGET:-}")"; then
+  notify "❌ Rollback impossible on ${HOST}: no generation older than the running one ($(basename "$RUNNING"))"
+  log "No rollback target below ${RUNNING}."
+  exit 1
+fi
 
-# Use --rollback to revert to the previous generation. The --flake form
-# does not support rollback directly; --rollback is a standalone flag.
-if [[ "$(id -u)" -eq 0 ]]; then
-  ROLLBACK_OUTPUT=$(nixos-rebuild switch --rollback 2>&1) || {
-    notify "❌ Rollback command FAILED on ${HOST} — manual intervention required
+if [[ "$(id -u)" -ne 0 && -z "${ROLLBACK_COMMIT:-}" ]]; then
+  ROLLBACK_COMMIT="$(jq -r '.commit_sha // empty' /var/lib/deployment/last-deploy.json 2>/dev/null || true)"
+  export ROLLBACK_COMMIT
+fi
 
-Generation: ${CURRENT_GEN}
+log "Rolling back from $(basename "$RUNNING") to $(basename "$TARGET")..."
+if ! ROLLBACK_OUTPUT="$(rollback_activate "$TARGET" 2>&1)"; then
+  notify "❌ Rollback command FAILED on ${HOST} — manual intervention required
+
+Target: ${TARGET}
 Error output:
 $(echo "$ROLLBACK_OUTPUT" | tail -10)"
-    log "nixos-rebuild switch --rollback failed."
-    log "$ROLLBACK_OUTPUT"
-    exit 1
-  }
-else
-  ROLLBACK_OUTPUT=$(sudo nixos-rebuild switch --rollback 2>&1) || {
-    notify "❌ Rollback command FAILED on ${HOST} — manual intervention required
-
-Generation: ${CURRENT_GEN}
-Error output:
-$(echo "$ROLLBACK_OUTPUT" | tail -10)"
-    log "nixos-rebuild switch --rollback failed."
-    log "$ROLLBACK_OUTPUT"
-    exit 1
-  }
+  log "Rollback activation failed."
+  log "$ROLLBACK_OUTPUT"
+  exit 1
 fi
 
 ROLLED_TO="$(

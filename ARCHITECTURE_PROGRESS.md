@@ -1179,3 +1179,18 @@ system build. NOT DEPLOYED; runtime verification on prague pending
   test check.
 - Still open: scripts/rollback.sh (deployment-health) uses `--rollback`;
   consolidation of the Go deployment engine (CONTEXT_HANDOFF.md).
+
+---
+
+# 28. 2026-12-22 — Rollback target and single rollback authority (issue #98)
+
+- `scripts/rollback.sh` picks the exact system to return to (`ROLLBACK_TARGET`,
+  or the newest generation older than the running one) instead of
+  `nixos-rebuild switch --rollback`.
+- Single authority restored: the reconciler calls rollback.sh again instead
+  of requesting a rollback itself. Root callers activate directly; the
+  unprivileged reconciler goes through gitops-activate. The request contract
+  is defined once, in `scripts/lib/gitops-activation.sh`.
+- Checks: `rollback-target` (target selection and activation route) and
+  `rollback-packaging` (units run rollback.sh from a whole-directory copy, so
+  `lib/` resolves).

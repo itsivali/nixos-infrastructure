@@ -3,11 +3,11 @@
     "caelestia-shell": {
       "flake": false,
       "locked": {
-        "lastModified": 1791468167,
-        "narHash": "sha256-ApveCoMKt2cfIrKiyEbZKprUJEkRJsk6Ghc6abzz/wA=",
+        "lastModified": 1797962529,
+        "narHash": "sha256-ttDNISqIrUmmb9oSq14FrP4jea5Ng2JfZaGnVLKssoI=",
         "owner": "itsivali",
         "repo": "caelestia-shell",
-        "rev": "6edde0109abdf93f6dc3b5166d4c3e01f92c58ba",
+        "rev": "9a1aeb2962a931a48f5d70cc1f09466b7ee2578e",
         "type": "github"
       },
       "original": {

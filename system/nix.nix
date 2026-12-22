@@ -36,7 +36,11 @@
       # The scheduled pass reclaims exactly the same space off the clock.
       auto-optimise-store = false;
 
-      trusted-users = [ "root" username "gitlab-runner" ];
+      # Trusted users can bypass the sandbox and add substituters, which is
+      # root-equivalent. The GitLab runner (shell executor) is deliberately
+      # NOT trusted: CI jobs build like any other user. Checked by the
+      # nix-trust flake check.
+      trusted-users = [ "root" username ];
       substituters = [ "https://cache.nixos.org" ];
       warn-dirty = false;
 

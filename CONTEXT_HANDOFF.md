@@ -18,9 +18,39 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #114): API MR 1b, health false negatives
+## In progress — this branch (issue #115): runner alerts
 
-`bugfix/operations-health-reports-false-negatives-network-`
+`bugfix/gitlab-runner-alerts-name-the-real-cause-mail-on-s` (stacked on
+#114, !127).
+
+- The "repository offline" alerts: GitLab was reachable; the API answered
+  401 because the host token in secrets/gitlab.yaml is expired. Health said
+  "Cannot access repository", reconcile mailed "Repo: inaccessible" — twice
+  per failing run, plus a full report after every successful run (12 runs /
+  ~24 mails in two days).
+- `scripts/lib/gitlab-api.sh`: `gitlab_api_code` (token as a header on
+  stdin, never on curl's argv) and `gitlab_api_reason` (401/403 rejected
+  token, 000 unreachable, 404 not found, 5xx server error).
+- Reconcile mails once per new or changed failure, a reminder every 24 h,
+  one "recovered" mail; successful runs are silent. It runs the packaged
+  notify.sh from its own directory (it ran /home/ivali/…/scripts/notify.sh
+  as root). Both scripts are packaged as the whole scripts/ directory.
+- Tests: `tests/gitlab-api.sh` (13), `tests/gitlab-runner-reconcile.sh`
+  (13), 4 new cases in `tests/gitlab-runner-health.sh`; all RED first,
+  GREEN; checks `gitlab-api`, `gitlab-runner-reconcile`,
+  `gitlab-runner-health`. Live: health on prague now reports "GitLab
+  reachable" and "GitLab rejected the API token (HTTP 401)…".
+- The alerts stop for good only when the operator replaces the token.
+
+## Finding 10 (2026-12-23, not fixed): token written into a clone URL
+
+`scripts/gitlab-runner-reconcile.sh` step 5: when /var/lib/gitops is
+missing, root clones it with `https://oauth2:<token>@gitlab.com/…`, which
+stores the token in plain text in that checkout's .git/config, and writes
+into the reconciler's checkout (another domain's state). Fix: never
+create /var/lib/gitops from reconcile; report it missing instead.
+
+## API MR 1b (issue #114, !127, CI green, not merged): health false negatives
 
 - `internal/operations/health.go`: command execution and name resolution
   are injectable (`run`, `lookupHost`; tests stub them).
@@ -218,7 +248,7 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge #114 after CI passes; then alert accuracy/fatigue, then the email banner. The operator replaces the expired token (finding
+Merge !127 (#114) and #115 after CI passes; then the email banner, then finding 10. The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

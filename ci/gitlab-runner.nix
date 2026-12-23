@@ -31,9 +31,11 @@ let
 
   cfg = config.fleet.gitlabRunner;
 
+  # Whole scripts/ directory: both scripts source lib/gitlab-api.sh, and
+  # reconcile runs the packaged notify.sh beside it (issue #115).
   healthScript =
     if builtins.pathExists ../scripts/gitlab-runner-health.sh then
-      ../scripts/gitlab-runner-health.sh
+      "${../scripts}/gitlab-runner-health.sh"
     else
       throw ''
         Missing:
@@ -43,7 +45,7 @@ let
 
   reconcileScript =
     if builtins.pathExists ../scripts/gitlab-runner-reconcile.sh then
-      ../scripts/gitlab-runner-reconcile.sh
+      "${../scripts}/gitlab-runner-reconcile.sh"
     else
       throw ''
         Missing:

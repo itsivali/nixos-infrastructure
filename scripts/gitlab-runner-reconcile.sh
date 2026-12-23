@@ -9,10 +9,14 @@
 
 set -Eeuo pipefail
 
-REPO_DIR="/home/ivali/nixos-infrastructure"
-SCRIPTS_DIR="${REPO_DIR}/scripts"
+# Packaged scripts directory (this script's own, in the Nix store). It
+# used to run notify.sh from the operator's checkout under /home as root
+# (issue #115).
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NOTIFY="${SCRIPTS_DIR}/notify.sh"
-CONFIG="/var/lib/gitlab-runner/.gitlab-runner/config.toml"
+# shellcheck source=lib/gitlab-api.sh
+source "${SCRIPTS_DIR}/lib/gitlab-api.sh"
+CONFIG="${CONFIG:-/var/lib/gitlab-runner/.gitlab-runner/config.toml}"
 TOKEN_FILE="${TOKEN_FILE:-/run/secrets/gitlab-runner-token}"
 SERVER="https://gitlab.com"
 
@@ -21,9 +25,11 @@ GITLAB_TOKEN="${GITLAB_TOKEN:-$(cat "${GITLAB_TOKEN_FILE:-/run/secrets/gitlab_to
 export CONFIG_FILE="$CONFIG"
 
 HOST="${HOST_NAME:-$(hostname)}"
-LOCK_FILE="/run/gitlab-runner-reconcile.lock"
+LOCK_FILE="${LOCK_FILE:-/run/gitlab-runner-reconcile.lock}"
 TRIGGER="${TRIGGER:-timer}"
-STATE_FILE="/var/lib/gitlab-runner/reconcile-state.json"
+STATE_FILE="${STATE_FILE:-/var/lib/gitlab-runner/reconcile-state.json}"
+# What was last mailed: the failure signature (see "Notify" below).
+NOTIFY_STATE="${NOTIFY_STATE:-/var/lib/gitlab-runner/reconcile-notified}"
 
 # Capture full output for structured report
 REPORT=""
@@ -152,16 +158,15 @@ else
 fi
 
 if [[ -n "${GITLAB_TOKEN:-}" ]]; then
-  if curl --silent --fail --connect-timeout 10 --max-time 15 \
-    --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
-    "https://gitlab.com/api/v4/projects/willisivali%2Fnixos-infrastructure/repository/branches/main" \
-    >/dev/null 2>&1; then
+  api_code="$(gitlab_api_code "https://gitlab.com/api/v4/projects/willisivali%2Fnixos-infrastructure/repository/branches/main" "$GITLAB_TOKEN")"
+  api_reason="$(gitlab_api_reason "$api_code")"
+  if [[ -z "$api_reason" ]]; then
     log "  ✓ Repository reachable (via API)"
     append_report "  ✅ Repo: reachable (API)"
   else
-    log "  ✗ Cannot access repository"
+    log "  ✗ ${api_reason}"
     FAILURES=$((FAILURES + 1))
-    append_report "  ❌ Repo: inaccessible"
+    append_report "  ❌ Repo: ${api_reason}"
   fi
 elif git ls-remote --heads "$SERVER/willisivali/nixos-infrastructure.git" main >/dev/null 2>&1; then
   log "  ✓ Repository reachable"
@@ -236,16 +241,36 @@ Duration: ${DURATION}s
 Steps:
 ${REPORT}"
 
+##############################################################################
+# Notify — on a change of state only
+##############################################################################
+# It mailed twice per failing run and a full report after every successful
+# run (~24 mails in two days for one unchanged expired token; issue #115).
+# Now: one mail when a failure appears or changes, a reminder every 24 h
+# while it persists, one when it clears; successful runs are silent.
+
+failure_signature() { printf '%s\n' "$REPORT" | grep '❌' | sort | md5sum | cut -d' ' -f1; }
+
 if (( FAILURES == 0 )); then
-  # Only send "recovered" notification on health-failure trigger, not timer
-  if [[ "$TRIGGER" == "health-failure" ]]; then
-    notify "GitLab Runner recovered on ${HOST}"
+  if [[ -f "$NOTIFY_STATE" ]]; then
+    notify "GitLab Runner recovered on ${HOST}
+
+${REPORT_MSG}"
+    rm -f "$NOTIFY_STATE"
   fi
-  # Always send the full report
-  notify "$REPORT_MSG"
   exit 0
-else
-  notify "GitLab Runner reconciliation failed on ${HOST}: ${FAILURES} issue(s)"
-  notify "$REPORT_MSG"
-  exit 1
 fi
+
+signature="$(failure_signature)"
+last="$(head -n1 "$NOTIFY_STATE" 2>/dev/null || true)"
+age=$(( $(date +%s) - $(stat -c %Y "$NOTIFY_STATE" 2>/dev/null || echo 0) ))
+if [[ "$signature" != "$last" ]] || (( age >= 86400 )); then
+  notify "GitLab Runner: ${FAILURES} problem(s) on ${HOST}
+
+${REPORT_MSG}"
+  mkdir -p "$(dirname "$NOTIFY_STATE")"
+  printf '%s\n' "$signature" > "$NOTIFY_STATE"
+else
+  log "Unchanged failure, already notified $(( age / 3600 ))h ago; not mailing again."
+fi
+exit 1

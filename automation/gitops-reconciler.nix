@@ -39,7 +39,9 @@ let
   # The privileged half: validates an activation request and runs
   # switch-to-configuration as root (scripts/gitops-activate.sh).
   activateScript = ../scripts/gitops-activate.sh;
-  activateDir = "/var/lib/gitops/activate";
+  # Outside the git checkout (/var/lib/gitops): a result.json inside it is
+  # an untracked file, and the dirty-tree guard then skipped every run.
+  activateDir = "/var/lib/gitops-activate";
 in
 {
   ##########################################################################
@@ -86,6 +88,9 @@ in
       # Request/result exchange between the reconciler (writes requests)
       # and gitops-activate (root; writes results).
       "d ${activateDir} 0755 ivali users -"
+      # The exchange used to live inside the checkout; remove the stale copy
+      # so the reconciler's dirty-tree guard stops skipping (issue #102).
+      "R /var/lib/gitops/activate - - - -"
     ];
 
     systemd.services.gitops-reconciler = {
@@ -137,6 +142,9 @@ in
 
         # Seconds to wait after activation for services to settle.
         GITOPS_GRACE_PERIOD = builtins.toString cfg.gracePeriod;
+
+        # Where activation requests go (scripts/lib/gitops-activation.sh).
+        GITOPS_ACTIVATE_DIR = activateDir;
 
         # The reconciler runs as the operator user (ivali), who owns the
         # passphrase-less deploy key, so OpenSSH accepts it for git

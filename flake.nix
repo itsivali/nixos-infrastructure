@@ -438,7 +438,26 @@
             reconciler = cfg.systemd.services.gitops-reconciler;
             act = cfg.systemd.services.gitops-activate or null;
             pathUnit = cfg.systemd.paths.gitops-activate or null;
+            # The reconciler's git checkout (REPO_DIR in gitops-reconcile.sh).
+            # The activation exchange must live outside it: a result.json
+            # inside the checkout is an untracked file, so the dirty-tree
+            # guard skipped every run and GitOps never deployed (issue #102).
+            repoDir = "/var/lib/gitops";
+            insideRepo = p: p == repoDir || lib.hasPrefix "${repoDir}/" p;
+            activateDir = act.environment.GITOPS_ACTIVATE_DIR or "";
+            watched = if pathUnit == null then "" else pathUnit.pathConfig.PathExists or pathUnit.pathConfig.PathChanged or "";
+            scriptsUsingCheckout = builtins.filter (f: lib.hasInfix "${repoDir}/" (builtins.readFile f)) [
+              ./scripts/gitops-activate.sh
+              ./scripts/lib/gitops-activation.sh
+            ];
             failures =
+              lib.optional (!(lib.hasInfix ''REPO_DIR="${repoDir}"'' (builtins.readFile ./scripts/gitops-reconcile.sh)))
+                "gitops-reconcile.sh REPO_DIR is no longer ${repoDir}; update this check"
+              ++ lib.optional (activateDir == "" || insideRepo activateDir)
+                "gitops-activate GITOPS_ACTIVATE_DIR (${activateDir}) is inside the reconciler checkout ${repoDir}"
+              ++ lib.optional (insideRepo watched) "gitops-activate.path watches ${watched}, inside the reconciler checkout"
+              ++ map (f: "${baseNameOf f} defaults its activation dir inside the reconciler checkout") scriptsUsingCheckout
+              ++
               lib.optional ((reconciler.serviceConfig.User or "root") == "root") "gitops-reconciler runs as root"
               ++ lib.optional (!(reconciler.serviceConfig.NoNewPrivileges or false)) "gitops-reconciler lacks NoNewPrivileges"
               ++ lib.optional (reconciler.serviceConfig ? SuccessExitStatus) "gitops-reconciler masks failures (SuccessExitStatus=${toString reconciler.serviceConfig.SuccessExitStatus})"

@@ -214,7 +214,7 @@ Restart only the shell with `systemctl --user restart caelestia-shell`.
 
 `scripts/gitops-reconcile.sh` builds a merged revision as the unprivileged
 `ivali` user. It then asks the root `gitops-activate` service to activate it,
-by writing `/var/lib/gitops/activate/request.json`; the reconciler never runs
+by writing `/var/lib/gitops-activate/request.json`; the reconciler never runs
 `sudo`. The default mode is `switch`. The exception is a revision that changes the
 resolved `display-manager.service` unit or the installed wayland sessions:
 that one is staged with `boot` instead (deploy state `staged`), and the

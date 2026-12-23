@@ -1,6 +1,6 @@
 # Context Handoff — Prague platform: Hyprland + Caelestia migration and control plane
 
-_Last updated 2026-12-22. Previous handoffs (GNOME remediation, fresh install)
+_Last updated 2026-12-23. Previous handoffs (GNOME remediation, fresh install)
 are in git history._
 
 ## Current objective
@@ -18,37 +18,39 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #92)
+## In progress — this branch (issue #102)
 
-`security/gitops-root-activation-boundary-instead-of-sudo-un`
+`bugfix/gitops-keep-activation-state-out-of-the-reconciler`
 
-- Finding: the GitOps reconciler **never activated anything**. It runs
-  `User=ivali` with `NoNewPrivileges=true`, and `sudo` was not on its PATH,
-  so every run logged "sudo: command not found". `SuccessExitStatus=1` then
-  marked the run as successful, the state file was never written, and msmtp
-  is unconfigured, so no failure was visible anywhere.
-- Fix: the root `gitops-activate.service`, started by `gitops-activate.path`
-  on `/var/lib/gitops/activate/request.json`, validates the request (only a
-  prague system closure with switch-to-configuration; mode switch, boot or
-  rollback; a 40-hex SHA) and activates it. The reconciler never calls sudo.
-  Rollback activates the exact previous toplevel. Failure masking is removed.
-  Deploy state records the full SHA, which fixes a bug where the short SHA
-  never matched origin and every cycle redeployed.
-- Tests: `tests/gitops-activate.sh` (16 cases) and the `gitops-privilege`
-  eval check.
+- Finding (first Hyprland boot, 2026-12-23): GitOps never deployed. The
+  activation exchange (#92) lived in `/var/lib/gitops/activate`, inside the
+  reconciler's git checkout. `gitops-activate` wrote `result.json` there,
+  the dirty-tree guard saw an untracked file, and every run logged
+  "Working tree dirty (untracked files) — skipping" and exited 1.
+- Fix: the exchange moves to `/var/lib/gitops-activate`. Nix
+  (`automation/gitops-reconciler.nix`, `activateDir`) passes it to both units
+  as `GITOPS_ACTIVATE_DIR`, and the script defaults match. A tmpfiles `R`
+  rule removes the stale `/var/lib/gitops/activate` on activation.
+- Regression test: the `gitops-privilege` check fails if the activation dir,
+  the path unit or a script default is inside the checkout. It was RED on
+  main with all four failures, and is GREEN on this branch.
+- Rollout: the broken reconciler cannot pull this fix, so the operator
+  runs one `sudo nixos-rebuild switch --flake .#prague` after merge (the
+  change touches no display-stack unit, so `switch` is safe).
 
 ## Deployment state on prague (runtime, not repository)
 
-- Running: generation 4 (GNOME), booted 2026-12-22.
-- Boot default: generation 5 (`76d662h4…`, Hyprland), staged manually with
-  `nixos-rebuild boot` after the gates passed on the merged tree.
-- `gitops-reconciler.timer` was stopped by the operator until the next
-  reboot, because generation 4's reconciler would have used `switch`. It
-  starts again by itself at boot.
-- After this MR merges, run `sudo nixos-rebuild boot --flake .#prague` again
-  (not `switch`, because the running system is still GNOME), so the first
-  Hyprland boot also has the activation boundary.
-- NOT yet verified at runtime: the whole desktop. Use docs/DESKTOP.md §11.
+- Running and booted: the Hyprland generation built from `0386770` (#101),
+  booted 2026-12-23 06:51. Caelestia shell is active.
+- Failed units at that boot: `gitops-reconciler` (this issue),
+  `tailscaled-autoconnect` (the auth key in SOPS is invalid: "API key does
+  not exist"; the operator supplies a new key), `gitlab-runner-health` /
+  `gitlab-runner-reconcile` (ran before the network was up: "Cannot reach
+  GitLab", "System state: starting").
+- Alert email is rejected by Resend: the test sender only delivers to the
+  account owner, `itsivali@outlook.com`, not the configured gmail address.
+  Operator decision (2026-12-23): send to outlook. That is the next MR.
+- NOT yet verified at runtime: docs/DESKTOP.md §11 checklist.
 
 ## Tests run / not run
 
@@ -118,8 +120,11 @@ goes in sequential MRs through `ivali flow`.
 
 ## Next exact action
 
-Merge this MR (#92) after CI passes, run `sudo nixos-rebuild boot --flake
-.#prague`, then have the operator reboot and run the first-login checklist.
+Merge !(issue #102) after CI passes; the operator runs `sudo nixos-rebuild
+switch --flake .#prague` once. Then: alert recipient → itsivali@outlook.com,
+runner-health boot ordering, and the control-plane roadmap (operator
+decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
+Nix-built frontend bundle, API v1 + SSE, durable job records).
 
 ## Relevant documents
 

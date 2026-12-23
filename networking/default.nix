@@ -14,6 +14,8 @@
 # ----------------
 # - time.nix          — Time zone
 # - networkmanager.nix — NetworkManager, systemd-resolved, DNS
+# - wait-online.nix   — fleet.network.waitOnline, the ExecCondition network
+#                       timer jobs use to wait for the network after resume
 #
 ##############################################################################
 

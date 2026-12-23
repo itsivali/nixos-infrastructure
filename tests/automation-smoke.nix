@@ -17,6 +17,9 @@ pkgs.testers.nixosTest {
     imports = [
       sops-nix.nixosModules.sops
       ../security/sops.nix
+      # automation and recovery wait for the network through
+      # fleet.network.waitOnline (platform.networking, #109).
+      ../networking
       ../automation
       ../recovery
     ];

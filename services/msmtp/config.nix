@@ -68,6 +68,9 @@ in
       GIT_SSH_COMMAND = "ssh -i /home/ivali/.ssh/id_ed25519 -o UserKnownHostsFile=/home/ivali/.ssh/known_hosts -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes";
     };
     serviceConfig = {
+      # Wait for the network after resume from suspend; skip the run
+      # if the host stays offline (networking/wait-online.nix, #109).
+      ExecCondition = "${config.fleet.network.waitOnline}/bin/wait-online";
       Type = "oneshot";
       User = "ivali";
       ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/resend-key-rotate.sh}";

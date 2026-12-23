@@ -160,6 +160,9 @@ in
       ######################################################################
 
       serviceConfig = {
+        # Wait for the network after resume from suspend; skip the run
+        # if the host stays offline (networking/wait-online.nix, #109).
+        ExecCondition = "${config.fleet.network.waitOnline}/bin/wait-online";
         Type = "oneshot";
         User = "root";
         Group = "root";

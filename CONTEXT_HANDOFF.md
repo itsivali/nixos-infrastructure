@@ -18,26 +18,38 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #108)
+## In progress — this branch (issue #110)
 
-`bugfix/gitlab-runner-reconcile-put-msmtp-on-the-unit-path` (the issue title
-is the original proposal; the fix is in notify.sh, the single owner).
+`feature/shell-rainbow-starship-prompt-with-detailed-git-st` (operator
+request 2026-12-23: a prettier, more detailed zsh prompt with git icons).
 
-- Finding 5 was wider than one unit: `gitlab-runner-reconcile`, `ci-deploy`,
-  `deployment-health` and `resend-key-rotate` all call `notify.sh` under
-  unit PATHs without msmtp, so their email alerts were skipped with
-  "sendmail not available". Only the reconciler could send.
-- Fix: `notify.sh` falls back to `/run/current-system/sw/bin/sendmail`
-  (present only when Resend is configured, so "not configured -> skip" is
-  unchanged). All callers run as root or ivali (wheel), which can read
-  `/run/secrets/resend_api_key` (root:wheel 0440).
-- Test: two cases in `tests/notify-recipient.sh` (check `notify-recipient`);
-  RED on main ("sendmail not available"), GREEN here. Runtime: one test
-  alert sent under gitlab-runner-reconcile's unit PATH (no sendmail on it);
-  Resend answered 250 to itsivali@outlook.com.
+- Operator decision: keep Starship (not p10k; its upstream is maintenance
+  only), restyled as "rainbow, rounded": filled capsules with rounded caps.
+- `home/shell/core/prompt.nix` rewritten. Colours come from
+  `theme/mokka/colors.nix` (Starship palette "mokka"); the old local
+  Catppuccin copy (with a typo'd yellow) and per-style hex are gone.
+  Detailed, counted git status (⇡ ⇣ ! + ? ✘ » ≡ =) in a yellow capsule only
+  when dirty; branch truncated to 32 chars; git_state (rebase/merge) now in
+  the format (it was configured but never shown); exit status ✔ or ✘ with
+  meaning/signal/code; resources on the right of line 2. `custom.disk` now
+  has `when = true` and is referenced as `${custom.disk}` (it never showed).
+- Nerd Font glyphs are defined by codepoint (`builtins.fromJSON`): literal
+  private-use characters were silently dropped when files were written.
+- Test: check `shell-prompt` (eval: palette == theme/mokka, no hex literals;
+  build: `tests/shell-prompt.sh`, 19 cases rendering the installed
+  starship.toml with the real binary). RED on main, GREEN here.
+- Not verified: how it looks in foot (needs a Home Manager switch).
+
+## Open MR (issue #109, !121)
+
+Network timer jobs wait for the network after resume
+(`fleet.network.waitOnline` ExecCondition). CI green, not merged; details
+in that branch's copy of this file.
 
 ## Merged, awaiting verification
 
+- #108 (!120) notify.sh falls back to the system sendmail. Merged
+  2026-12-23; verified with a live alert (250).
 - #107 (!119) the rebuild skip in deployment-health.sh is observer-only;
   the strict GitOps gate always checks. Merged 2026-12-23.
 - #106 (!118) token rotation runs (ExecStart) and retries a stranded push.
@@ -69,7 +81,7 @@ is the original proposal; the fix is in notify.sh, the single owner).
    reconciler's msmtp fails with "cannot locate host" (07:37, 08:54).
 4. **Slow boot:** userspace took 11 min 7 s on 2026-12-23
    (`nixos-exporter-cache` 4 min 17 s in `systemd-analyze blame`).
-5. Fixed in #108 (this branch): notify.sh callers without msmtp on their
+5. Fixed in #108 (!120): notify.sh callers without msmtp on their
    unit PATH (four units) skipped email.
 6. **Every GitOps deploy is staged with `boot`:** `gitops_activation_mode`
    calls `diff`, but diffutils is not in the gitops-reconciler unit path, so

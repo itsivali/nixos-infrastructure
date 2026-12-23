@@ -1747,15 +1747,24 @@ external references. It is no longer imported.
 Prompt
 Purpose
 -------
-Two-line Starship prompt for the NixOS infrastructure.
-Line 1: identity → OS → host → directory → git → fill → time
-Line 2: shell → nix → lang → resources → status → prompt char
+Two-line "rainbow" Starship prompt: filled capsules with rounded caps.
+Line 1: ╭─ identity · directory · git branch · git state · git status
+        ───────────── fill ───────────── exit status · duration · time
+Line 2: ╰─ nix shell · toolchains ❯                memory · disk · battery
 Design language
 ---------------
-• Nerd Font icons (FiraCode/JetBrainsMono)
-• Catppuccin Mocha palette — matches terminal theme
-• ─ fills dead space on line 1; │ groups resources on line 2
-• Color encodes meaning: green = healthy, red = error, dim = metadata
+• Colours come from theme/mokka only (Starship palette "mokka"); the
+  shell-prompt check rejects hex literals here.
+• Capsule colour carries meaning: green = branch, yellow = dirty tree
+  (only shown when dirty), peach = rebase/merge in progress, red = root.
+• Git status is detailed and counted, p10k-style: ⇡ahead ⇣behind
+  !modified +staged ?untracked ✘deleted »renamed ≡stashed =conflicted.
+• Exit status: ✔, or ✘ with the meaning (USAGE, NOTFOUND), signal (INT,
+  KILL) or code. Shape and text, not only colour, mark failure.
+• Nerd Font glyphs are written as codepoints (glyph table below):
+  private-use characters are silently dropped by editors and tooling.
+Tests: tests/shell-prompt.sh (check shell-prompt) renders the installed
+starship.toml in scratch git repositories.
 #############################################################################
 
 ## home/shell/core/zsh.nix

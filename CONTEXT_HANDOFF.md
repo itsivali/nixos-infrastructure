@@ -18,33 +18,40 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #111)
+## In progress — this branch (issue #112)
 
-`bugfix/observability-the-exporter-cache-walked-nixstore-f`
+`bugfix/observability-nixos-exporter-stops-answering-socat`
 
-- Finding 4 (11-minute boot) diagnosed: graphical.target was reached at
-  88 s; "Startup finished" waited for `nixos-exporter-cache`, whose
-  Persistent timer caught up at boot and ran `du -sb /nix/store` under
-  CPUQuota=10% for 10 min 12 s (2 GB memory peak, 1.6 GB read). Every
-  15-minute run took 4–10 minutes. It also held `is-system-running` at
-  `starting`, which failed the 06:56 runner health check.
-- Also found: the job ran `nix flake metadata` from /, where there is no
-  flake, and wrote "nixos_flake_inputs " with no value — invalid
-  exposition (promtool rejects it), which fails the whole scrape.
-- Fix: `scripts/nixos-exporter-cache.sh` (was inline): store size from the
-  Nix daemon (`nix path-info --all`, NAR total; the dashboard panel title
-  says so), flake inputs from the store copy of the flake.lock the system
-  was built from (not the reconciler's checkout); every value numeric.
-  Timer: `Persistent=false`, `OnBootSec=10min`, then hourly.
-- Tests: `tests/nixos-exporter-cache.sh` (check `nixos-exporter-cache`, 9
-  cases, validated with promtool; RED 7/9 against today's logic extracted
-  verbatim, GREEN 9/9) and eval assertions on the timer (main trips both).
-  Live: the built script ran in 13 s wall / 5.4 s CPU / 254 MB and its
-  output passes promtool.
-- Not yet observed: a boot with this generation.
+- Finding 8: nixos-exporter (127.0.0.1:9101) accepted connections and never
+  answered. Every scrape forked socat and ran nix-env twice, git twice and
+  jq four times under CPUQuota=0.25% and MemoryMax=16M; scrapes piled up
+  (105 tasks, swapping). It also fabricated values: ProtectHome hid the
+  checkout (git metrics always 0) and the health marker lived in a private
+  /tmp (health status always 0).
+- Fix: `nixos-exporter-collect.timer` (30 s, root, read-only checkout, no
+  network) runs `scripts/nixos-exporter-collect.sh` into
+  `/var/lib/nixos-exporter/metrics.prom`; socat (`max-children=8`,
+  DynamicUser, ≤32M, ≤5% CPU) serves it via `scripts/nixos-exporter-serve.sh`
+  (reads the request first; 503 before the first collection). Unreadable
+  sources are omitted, never 0. Generations come from the profile links (no
+  nix-env). The cache fragment is filtered to well-formed lines (the
+  deployed pre-#111 cache still has a valueless line). New
+  `nixos_exporter_collected_timestamp_seconds`; `nixos_generation_total`
+  renamed `nixos_generations` (promtool: gauges must not end in _total or
+  _count; nothing consumed it).
+- Tests: `tests/nixos-exporter-collect.sh` (check `nixos-exporter`, 24
+  cases, promtool-validated; RED before the scripts existed, and the
+  malformed-cache cases RED before the filter; GREEN, stable over 3 runs)
+  plus eval assertions (main fails: no max-children). Live with the built
+  scripts: collection 0.12 s / 6 MB; 20 concurrent scrapes all 200 in
+  ~25 ms; socat logged 0 errors after the request-read fix (it logged a
+  reset per request before).
+- Not yet observed: the deployed units and a Prometheus scrape of them.
 
 ## Merged, awaiting verification
 
+- #111 (!124) exporter cache asks the Nix daemon, no boot catch-up, valid
+  exposition. Merged 2026-12-23; a boot with it not yet observed.
 - #110 (!123, replacing !122 after a rebase) rainbow Starship prompt.
   Merged 2026-12-23; visible after a Home Manager switch.
 - #109 (!121) network timer jobs wait for the network after resume
@@ -81,7 +88,7 @@ goes in sequential MRs through `ivali flow`.
 3. Fixed in #109 (!121). **Suspend/resume race:** prague suspends when idle. `Persistent=true`
    timers fire on resume before Wi-Fi reconnects (~7–12 s), so the
    reconciler's msmtp fails with "cannot locate host" (07:37, 08:54).
-4. Diagnosed and fixed in #111 (this branch). **Slow boot:** userspace took 11 min 7 s on 2026-12-23
+4. Diagnosed and fixed in #111 (!124). **Slow boot:** userspace took 11 min 7 s on 2026-12-23
    (`nixos-exporter-cache` 4 min 17 s in `systemd-analyze blame`).
 5. Fixed in #108 (!120): notify.sh callers without msmtp on their
    unit PATH (four units) skipped email.
@@ -93,10 +100,10 @@ goes in sequential MRs through `ivali flow`.
    Fixed in #105 (!117).
 7. Reframed and fixed in #107 (!119): the rebuild skip is now
    observer-only, so the gate does not depend on pgrep being absent.
-8. **nixos-exporter does not answer** (port 9101 accepts, never replies;
+8. Fixed in #112 (this branch). **nixos-exporter did not answer** (port 9101 accepts, never replies;
    6 connections queued): it sits at MemoryMax=16M, swapping, with 105
    tasks — every scrape forks socat and runs nix-env and git status. Not
-   fixed. Next MR.
+   fixed before #112.
 
 ## Deployment state on prague (runtime, not repository)
 
@@ -182,7 +189,7 @@ goes in sequential MRs through `ivali flow`.
 
 ## Next exact action
 
-Merge #111 after CI passes. The operator replaces the expired token (finding
+Merge #112 after CI passes. The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

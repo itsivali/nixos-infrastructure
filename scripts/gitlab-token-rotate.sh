@@ -56,6 +56,34 @@ die() {
   exit 1
 }
 
+# publish: rebase the worktree's commits onto origin/$BRANCH and push them.
+# Returns non-zero (and keeps the commits) when either step fails.
+publish() {
+  export GIT_COMMITTER_NAME="Willis Ivali" GIT_COMMITTER_EMAIL="itsivali@outlook.com"
+  git -C "$WORKTREE" fetch --quiet origin "$BRANCH" || return 1
+  if ! git -C "$WORKTREE" rebase --quiet "origin/${BRANCH}" "$BRANCH"; then
+    git -C "$WORKTREE" rebase --abort 2>/dev/null || true
+    return 1
+  fi
+  git -C "$WORKTREE" push --quiet origin "${BRANCH}:${BRANCH}"
+}
+
+###############################################################################
+# Finish an earlier rotation whose push failed
+###############################################################################
+# GitLab revokes the old token at rotation, so until the new one is pushed
+# (and the reconciler re-materialises it) the host token file holds a revoked
+# token and the API query below can only fail. Push the pending commit first,
+# or it is never retried (issue #106).
+
+if [[ -d "${WORKTREE}/.git" ]] \
+  && git -C "$WORKTREE" fetch --quiet origin "$BRANCH" 2>/dev/null \
+  && [[ "$(git -C "$WORKTREE" rev-list --count "origin/${BRANCH}..${BRANCH}" 2>/dev/null || echo 0)" -gt 0 ]]; then
+  publish || die "pending rotation commit could not be pushed; kept in ${WORKTREE} for the next run"
+  notify "Pushed a pending GitLab host token rotation to ${BRANCH}; the GitOps reconciler applies it on its next run."
+  exit 0
+fi
+
 ###############################################################################
 # Read the current host token
 ###############################################################################
@@ -152,17 +180,10 @@ else
     || die "git commit failed"
 fi
 
-if ! git -C "$WORKTREE" push --quiet origin "HEAD:${BRANCH}"; then
-  die "git push failed (new token NOT persisted to git; runtime token already rotated)"
+if ! publish; then
+  die "git push failed; the rotated token is committed in ${WORKTREE} and the next run retries the push (the old token is already revoked)"
 fi
 
-###############################################################################
-# Apply on the host: trigger the GitOps reconciler to re-materialise the secret
-###############################################################################
-
-if command -v systemctl >/dev/null 2>&1; then
-  sudo /run/current-system/sw/bin/systemctl start gitops-reconciler.service \
-    || notify "WARNING: could not trigger gitops-reconciler; secret will apply on next run"
-fi
-
-notify "Rotated GitLab host token (id ${TOKEN_ID} -> ${NEW_ID}), new expiry ${NEW_EXPIRY}; pushed to ${BRANCH}."
+# The GitOps reconciler re-materialises the secret on its next timer run.
+# This unit runs with NoNewPrivileges, so it cannot sudo to start it sooner.
+notify "Rotated GitLab host token (id ${TOKEN_ID} -> ${NEW_ID}), new expiry ${NEW_EXPIRY}; pushed to ${BRANCH}; applies on the next GitOps run."

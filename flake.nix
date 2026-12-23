@@ -421,6 +421,27 @@
               touch $out
             '';
 
+        # nixos-exporter's cache (issue #111): valid exposition, store size
+        # from the daemon (never du), and no boot catch-up: its Persistent
+        # timer ran a 10-minute store walk in the boot transaction.
+        nixos-exporter-cache =
+          let
+            cfg = nixosConfigurations.prague.config;
+            timer = cfg.systemd.timers.nixos-exporter-cache.timerConfig;
+            failures =
+              lib.optional (timer.Persistent or false) "nixos-exporter-cache.timer is Persistent (catches up at boot)"
+              ++ lib.optional (!(timer ? OnBootSec)) "nixos-exporter-cache.timer has no OnBootSec delay";
+          in
+          if failures != [ ] then
+            throw "nixos-exporter-cache: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "nixos-exporter-cache"
+              { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused pkgs.jq pkgs.prometheus.cli ]; }
+              ''
+                bash ${./tests/nixos-exporter-cache.sh} ${./scripts/nixos-exporter-cache.sh}
+                touch $out
+              '';
+
         # The zsh prompt (home/shell/core/prompt.nix, issue #110): rendered
         # from the exact starship.toml Home Manager installs. Its colours
         # come from theme/mokka only: the palette must equal the Mokka

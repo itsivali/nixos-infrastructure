@@ -18,30 +18,35 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #110)
+## In progress — this branch (issue #111)
 
-`feature/shell-rainbow-starship-prompt-with-detailed-git-st` (operator
-request 2026-12-23: a prettier, more detailed zsh prompt with git icons).
+`bugfix/observability-the-exporter-cache-walked-nixstore-f`
 
-- Operator decision: keep Starship (not p10k; its upstream is maintenance
-  only), restyled as "rainbow, rounded": filled capsules with rounded caps.
-- `home/shell/core/prompt.nix` rewritten. Colours come from
-  `theme/mokka/colors.nix` (Starship palette "mokka"); the old local
-  Catppuccin copy (with a typo'd yellow) and per-style hex are gone.
-  Detailed, counted git status (⇡ ⇣ ! + ? ✘ » ≡ =) in a yellow capsule only
-  when dirty; branch truncated to 32 chars; git_state (rebase/merge) now in
-  the format (it was configured but never shown); exit status ✔ or ✘ with
-  meaning/signal/code; resources on the right of line 2. `custom.disk` now
-  has `when = true` and is referenced as `${custom.disk}` (it never showed).
-- Nerd Font glyphs are defined by codepoint (`builtins.fromJSON`): literal
-  private-use characters were silently dropped when files were written.
-- Test: check `shell-prompt` (eval: palette == theme/mokka, no hex literals;
-  build: `tests/shell-prompt.sh`, 19 cases rendering the installed
-  starship.toml with the real binary). RED on main, GREEN here.
-- Not verified: how it looks in foot (needs a Home Manager switch).
+- Finding 4 (11-minute boot) diagnosed: graphical.target was reached at
+  88 s; "Startup finished" waited for `nixos-exporter-cache`, whose
+  Persistent timer caught up at boot and ran `du -sb /nix/store` under
+  CPUQuota=10% for 10 min 12 s (2 GB memory peak, 1.6 GB read). Every
+  15-minute run took 4–10 minutes. It also held `is-system-running` at
+  `starting`, which failed the 06:56 runner health check.
+- Also found: the job ran `nix flake metadata` from /, where there is no
+  flake, and wrote "nixos_flake_inputs " with no value — invalid
+  exposition (promtool rejects it), which fails the whole scrape.
+- Fix: `scripts/nixos-exporter-cache.sh` (was inline): store size from the
+  Nix daemon (`nix path-info --all`, NAR total; the dashboard panel title
+  says so), flake inputs from the store copy of the flake.lock the system
+  was built from (not the reconciler's checkout); every value numeric.
+  Timer: `Persistent=false`, `OnBootSec=10min`, then hourly.
+- Tests: `tests/nixos-exporter-cache.sh` (check `nixos-exporter-cache`, 9
+  cases, validated with promtool; RED 7/9 against today's logic extracted
+  verbatim, GREEN 9/9) and eval assertions on the timer (main trips both).
+  Live: the built script ran in 13 s wall / 5.4 s CPU / 254 MB and its
+  output passes promtool.
+- Not yet observed: a boot with this generation.
 
 ## Merged, awaiting verification
 
+- #110 (!123, replacing !122 after a rebase) rainbow Starship prompt.
+  Merged 2026-12-23; visible after a Home Manager switch.
 - #109 (!121) network timer jobs wait for the network after resume
   (`fleet.network.waitOnline` ExecCondition, skip when offline). Merged
   2026-12-23; an actual resume with it is not yet observed.
@@ -76,7 +81,7 @@ request 2026-12-23: a prettier, more detailed zsh prompt with git icons).
 3. Fixed in #109 (!121). **Suspend/resume race:** prague suspends when idle. `Persistent=true`
    timers fire on resume before Wi-Fi reconnects (~7–12 s), so the
    reconciler's msmtp fails with "cannot locate host" (07:37, 08:54).
-4. **Slow boot:** userspace took 11 min 7 s on 2026-12-23
+4. Diagnosed and fixed in #111 (this branch). **Slow boot:** userspace took 11 min 7 s on 2026-12-23
    (`nixos-exporter-cache` 4 min 17 s in `systemd-analyze blame`).
 5. Fixed in #108 (!120): notify.sh callers without msmtp on their
    unit PATH (four units) skipped email.
@@ -88,6 +93,10 @@ request 2026-12-23: a prettier, more detailed zsh prompt with git icons).
    Fixed in #105 (!117).
 7. Reframed and fixed in #107 (!119): the rebuild skip is now
    observer-only, so the gate does not depend on pgrep being absent.
+8. **nixos-exporter does not answer** (port 9101 accepts, never replies;
+   6 connections queued): it sits at MemoryMax=16M, swapping, with 105
+   tasks — every scrape forks socat and runs nix-env and git status. Not
+   fixed. Next MR.
 
 ## Deployment state on prague (runtime, not repository)
 
@@ -173,7 +182,7 @@ request 2026-12-23: a prettier, more detailed zsh prompt with git icons).
 
 ## Next exact action
 
-Merge #110 after CI passes. The operator replaces the expired token (finding
+Merge #111 after CI passes. The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

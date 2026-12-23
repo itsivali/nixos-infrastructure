@@ -18,9 +18,14 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #102)
+## In progress — this branch (issue #103)
 
-`bugfix/gitops-keep-activation-state-out-of-the-reconciler`
+`bugfix/notifications-send-alerts-to-the-resend-account-ow`: alert email goes
+to `itsivali@outlook.com` (`fleet.notifications.email`, the option default and
+the notify.sh fallback). Tests: `notifications-email` check and
+`tests/notify-recipient.sh`, RED on main, GREEN here.
+
+## Merged, awaiting rollout (issue #102, !114)
 
 - Finding (first Hyprland boot, 2026-12-23): GitOps never deployed. The
   activation exchange (#92) lived in `/var/lib/gitops/activate`, inside the
@@ -47,9 +52,10 @@ goes in sequential MRs through `ivali flow`.
   not exist"; the operator supplies a new key), `gitlab-runner-health` /
   `gitlab-runner-reconcile` (ran before the network was up: "Cannot reach
   GitLab", "System state: starting").
-- Alert email is rejected by Resend: the test sender only delivers to the
+- Alert email was rejected by Resend: the test sender only delivers to the
   account owner, `itsivali@outlook.com`, not the configured gmail address.
-  Operator decision (2026-12-23): send to outlook. That is the next MR.
+  Operator decision (2026-12-23): send to outlook. Fixed in #103; active once
+  that generation runs.
 - NOT yet verified at runtime: docs/DESKTOP.md §11 checklist.
 
 ## Tests run / not run
@@ -95,7 +101,8 @@ goes in sequential MRs through `ivali flow`.
    body hash and nonce, peer-keyed rate limiting, REPO_DIR honoured. #4 (NOPASSWD nixos-rebuild):
    kept by operator decision.
 7. Alert email: Resend relay implemented (issue #93; docs/observability.md
-   "Alert email"), sending from onboarding@resend.dev to itsivali@gmail.com.
+   "Alert email"), sending from onboarding@resend.dev to itsivali@outlook.com (the Resend
+   account owner; the gmail address was rejected with 550, fixed in #103).
    The key is in SOPS (#97) and rotates monthly (resend-key-rotate.timer).
    The first key was pasted into a chat, so run one rotation right after
    the first boot of this generation: `sudo systemctl start
@@ -120,9 +127,9 @@ goes in sequential MRs through `ivali flow`.
 
 ## Next exact action
 
-Merge !(issue #102) after CI passes; the operator runs `sudo nixos-rebuild
-switch --flake .#prague` once. Then: alert recipient → itsivali@outlook.com,
-runner-health boot ordering, and the control-plane roadmap (operator
+Merge #103 after CI passes; the operator runs `sudo nixos-rebuild switch
+--flake .#prague` once (it carries #102 and #103; the broken reconciler cannot
+pull #102 by itself). Then: runner-health boot ordering, and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).
 

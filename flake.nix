@@ -380,8 +380,10 @@
             amTo = lib.unique (lib.concatMap (r: map (e: e.to) (r.email_configs or [ ]))
               on.services.prometheus.alertmanager.configuration.receivers);
             failures =
-              lib.optional (base.fleet.notifications.email != "itsivali@gmail.com") "recipient is ${base.fleet.notifications.email}, expected itsivali@gmail.com"
-              ++ lib.optional ((base.environment.etc."ivali/notify-to".text or "") != "itsivali@gmail.com\n") "/etc/ivali/notify-to does not declare the recipient"
+              # Resend's test sender (onboarding@resend.dev) only delivers to the
+              # account owner; any other recipient is rejected with 550 (#103).
+              lib.optional (base.fleet.notifications.email != "itsivali@outlook.com") "recipient is ${base.fleet.notifications.email}, expected itsivali@outlook.com"
+              ++ lib.optional ((base.environment.etc."ivali/notify-to".text or "") != "itsivali@outlook.com\n") "/etc/ivali/notify-to does not declare the recipient"
               ++ lib.optional (base.fleet.notifications.resend.enable != keyInSops) "resend.enable does not follow the key's presence in secrets/smtp.yaml"
               ++ lib.optional (!keyInSops && base.programs.msmtp.enable) "msmtp configured without a Resend API key"
               ++ lib.optional (!on.programs.msmtp.enable || !on.programs.msmtp.setSendmail) "msmtp/sendmail not enabled with Resend on"

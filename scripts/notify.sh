@@ -3,7 +3,7 @@
 # Usage: notify.sh "message text"
 #
 # Recipient: NOTIFY_TO > /etc/ivali/notify-to (fleet.notifications.email,
-# declared in Nix) > /run/secrets/notify_email (SOPS) > itsivali@gmail.com.
+# declared in Nix) > /run/secrets/notify_email (SOPS) > itsivali@outlook.com.
 #
 # Email is sent via msmtp through Resend SMTP (services/msmtp); msmtp
 # rewrites the From header to the Resend-verified sender.
@@ -62,7 +62,7 @@ send_email() {
   if [[ -z "$to" && -r "$secret_file" ]]; then
     to="$(head -n1 "$secret_file")"
   fi
-  to="${to:-itsivali@gmail.com}"
+  to="${to:-itsivali@outlook.com}"
 
   local subject
   subject="$(echo "${MESSAGE}" | head -1 | tr -d '\200-\377' | cut -c1-80)"

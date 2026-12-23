@@ -1902,7 +1902,7 @@ implicit TLS, user `resend`). There are two senders:
 - **From:** `onboarding@resend.dev` (`fleet.notifications.resend.from`). msmtp rewrites
   the header, because Resend rejects any other sender. This shared sender only
   delivers to the address the Resend account is registered with.
-- **To:** `itsivali@gmail.com` (`fleet.notifications.email`, written to
+- **To:** `itsivali@outlook.com` (`fleet.notifications.email`, written to
   `/etc/ivali/notify-to`; `NOTIFY_TO` overrides it for one call).
 - **Activation:** `fleet.notifications.resend.enable` turns on by itself when
   `resend_api_key` exists in `secrets/smtp.yaml`. Until then sendmail is not

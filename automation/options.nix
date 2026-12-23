@@ -111,7 +111,7 @@ with lib;
 
       email = mkOption {
         type = types.str;
-        default = "itsivali@gmail.com";
+        default = "itsivali@outlook.com";
         example = "admin@example.com";
         description = ''
           Recipient of infrastructure alert email. Written to

@@ -4,7 +4,7 @@
 # Alerts go out through Resend (services/msmtp) to the address declared in
 # Nix (fleet.notifications.email -> /etc/ivali/notify-to). Precedence:
 # NOTIFY_TO > the declared file > the notify_email SOPS secret > the
-# itsivali@gmail.com default. A fake sendmail captures the message.
+# itsivali@outlook.com default. A fake sendmail captures the message.
 #
 # Usage: bash notify-recipient.sh <path-to-notify.sh>
 set -euo pipefail
@@ -35,16 +35,16 @@ run() { # run <desc> <expected-to> [env...]
   fi
 }
 
-printf 'itsivali@gmail.com\n' > "$tmp/notify-to"
+printf 'itsivali@outlook.com\n' > "$tmp/notify-to"
 printf 'old@outlook.example\n' > "$tmp/secret"
 
-run "declared recipient wins over the SOPS secret" itsivali@gmail.com \
+run "declared recipient wins over the SOPS secret" itsivali@outlook.com \
   NOTIFY_TO_FILE="$tmp/notify-to" NOTIFY_EMAIL_SECRET="$tmp/secret"
 run "NOTIFY_TO overrides everything" ops@example.org \
   NOTIFY_TO=ops@example.org NOTIFY_TO_FILE="$tmp/notify-to" NOTIFY_EMAIL_SECRET="$tmp/secret"
 run "the secret is used when nothing is declared" old@outlook.example \
   NOTIFY_TO_FILE="$tmp/missing" NOTIFY_EMAIL_SECRET="$tmp/secret"
-run "the default is itsivali@gmail.com" itsivali@gmail.com \
+run "the default is itsivali@outlook.com" itsivali@outlook.com \
   NOTIFY_TO_FILE="$tmp/missing" NOTIFY_EMAIL_SECRET="$tmp/missing"
 
 exit "$fail"

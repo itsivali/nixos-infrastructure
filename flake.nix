@@ -580,7 +580,26 @@
             { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.git pkgs.jq ]; }
             ''
               export HOME=$TMPDIR
-              bash ${./tests/gitlab-runner-health.sh} ${./scripts/gitlab-runner-health.sh}
+              bash ${./tests/gitlab-runner-health.sh} ${./scripts}/gitlab-runner-health.sh
+              touch $out
+            '';
+
+        # GitLab API status → named cause; token never on curl's argv (#115).
+        gitlab-api =
+          pkgs.runCommand "gitlab-api"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep ]; }
+            ''
+              bash ${./tests/gitlab-api.sh} ${./scripts/lib/gitlab-api.sh}
+              touch $out
+            '';
+
+        # Runner reconcile mails on a change of state only, names the cause,
+        # and runs its packaged notify.sh, never one under /home (#115).
+        gitlab-runner-reconcile =
+          pkgs.runCommand "gitlab-runner-reconcile"
+            { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep gnused util-linux ]; }
+            ''
+              bash ${./tests/gitlab-runner-reconcile.sh} ${./scripts}
               touch $out
             '';
 

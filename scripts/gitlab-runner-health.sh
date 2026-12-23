@@ -42,6 +42,9 @@
 
 set -Eeuo pipefail
 
+# shellcheck source=lib/gitlab-api.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/gitlab-api.sh"
+
 ################################################################################
 ## GitLab remote parsing
 ################################################################################
@@ -323,22 +326,21 @@ then
     # `git ls-remote` over SSH cannot succeed here.
     GITLAB_PROJECT="${GITLAB_PROJECT_PATH//\//%2F}"
 
-    if curl \
-        --silent \
-        --fail \
-        --location \
-        --connect-timeout 5 \
-        --max-time "$CURL_TIMEOUT" \
-        --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+    # Name the cause from the HTTP status: an expired token (401) used to
+    # read "Cannot access repository" (issue #115).
+    api_code="$(GITLAB_API_TIMEOUT="$CURL_TIMEOUT" gitlab_api_code \
         "https://${GITLAB_HOST}/api/v4/projects/${GITLAB_PROJECT}/repository/branches/${GITOPS_BRANCH}" \
-        >/dev/null
+        "$GITLAB_TOKEN")"
+    api_reason="$(gitlab_api_reason "$api_code")"
+
+    if [[ -z "$api_reason" ]]
     then
 
         ok "Repository reachable (via API)"
 
     else
 
-        fail "Cannot access repository (API returned an error or the token is invalid)"
+        fail "$api_reason"
 
     fi
 

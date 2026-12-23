@@ -73,7 +73,10 @@ esac
 EOF
 cat > "$bin/curl" <<EOF
 #!/bin/sh
+printf '%s\n' "\$*" >> "$tmp/argv.log"
 for a in "\$@"; do case "\$a" in https://*) echo "\$a" >> "$tmp/curl.log" ;; esac; done
+case "\$*" in *"--header @-"*) cat >/dev/null ;; esac
+case "\$*" in *http_code*) printf '%s' "\${STUB_HTTP_CODE:-200}" ;; esac
 exit 0
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$bin/nix"
@@ -82,7 +85,7 @@ printf '[[runners]]\n' > "$tmp/config.toml"
 printf 'glpat-test\n' > "$tmp/token"
 
 run_health() { # run_health <state> -> sets rc, state file at $tmp/state.json
-  rm -f "$tmp/curl.log" "$tmp/state.json"
+  rm -f "$tmp/curl.log" "$tmp/state.json" "$tmp/argv.log"
   mkdir -p "$tmp/home"
   set +e
   env PATH="$bin:$PATH" HOME="$tmp/home" STUB_STATE="$1" \
@@ -105,6 +108,18 @@ check "SSH remote: repository checked through the API" "yes" \
   "$(grep -qx 'https://gitlab.com/api/v4/projects/willisivali%2Fnixos-infrastructure/repository/branches/main' "$tmp/curl.log" 2>/dev/null && echo yes || echo no)"
 check "state file records healthy" "healthy" \
   "$(jq -r .result "$tmp/state.json" 2>/dev/null)"
+
+# An expired API token is named as such, not as an inaccessible repository,
+# and the token never appears on curl's command line (issue #115).
+STUB_HTTP_CODE=401 run_health running
+check "API 401: health fails" "1" "$rc"
+check "API 401: the rejected token is named" yes \
+  "$(grep -q 'rejected the API token' "$tmp/out.log" && echo yes || echo no)"
+check "API 401: token not on curl's command line" no \
+  "$(grep -q 'glpat-test' "$tmp/argv.log" && echo yes || echo no)"
+STUB_HTTP_CODE=000 run_health running
+check "API no answer: GitLab unreachable is named" yes \
+  "$(grep -q 'GitLab unreachable' "$tmp/out.log" && echo yes || echo no)"
 
 run_health starting
 check "booting system (starting) does not fail the runner" "0" "$rc"

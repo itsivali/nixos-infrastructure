@@ -1930,6 +1930,16 @@ implicit TLS, user `resend`). There are two senders:
   delivers to the address the Resend account is registered with.
 - **To:** `itsivali@outlook.com` (`fleet.notifications.email`, written to
   `/etc/ivali/notify-to`; `NOTIFY_TO` overrides it for one call).
+- **Format** (issue #116): multipart/alternative. The plain text (host,
+  ISO timestamp, message) stays as the fallback; the HTML part is a banner:
+  a severity stripe and pill (CRITICAL red, WARNING peach, RECOVERED green,
+  INFO mauve, chosen from the message's first line), the host wordmark, the
+  message, and a fastfetch panel (NixOS logo, OS, host, kernel, uptime,
+  packages, CPU, memory, disk). fastfetch runs with `--config none` under
+  an 8 s timeout (`NOTIFY_FASTFETCH_TIMEOUT`); without it the panel falls
+  back to uname/uptime and the mail is still sent. Mokka colours, table
+  layout and inline styles only, for mail clients. All of it lives in
+  `scripts/notify.sh` (shared/notify.nix inlines that file).
 - **Activation:** `fleet.notifications.resend.enable` turns on by itself when
   `resend_api_key` exists in `secrets/smtp.yaml`. Until then sendmail is not
   installed, notify.sh skips email, and evaluation prints a warning.

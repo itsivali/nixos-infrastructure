@@ -18,10 +18,38 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #116): alert email banner
+## In progress — this branch (issue #117): GitLab token rotation
 
-`feature/notify-html-alert-email-with-a-prague-banner-and-a` (stacked on
-#115 !128 and #114 !127; operator request 2026-12-23).
+`security/gitlab-token-rotate-now-or-replace-an-expired-pat-` (stacked on
+#116 !129, #115 !128, #114 !127). Operator request 2026-12-24: a script
+that rotates the GitLab PAT, with full repo access through the token.
+
+- Constraint: GitLab lets a non-admin create an api-scoped PAT only in the
+  web UI (the API allows k8s_proxy only); self-rotation needs a valid
+  token. Project access tokens (repo-scoped) need Premium; the namespace is
+  on the free plan, so the host token is an account-wide PAT.
+- `scripts/gitlab-token-replace.sh` (expired/revoked/compromised): opens
+  the pre-filled token page (name prague-host-<date>, scopes api +
+  write_repository), reads the token hidden, checks it with GitLab (active,
+  api scope, account willisivali, repository readable), writes it into
+  secrets/gitlab.yaml with sops (other keys kept), verifies by hash.
+- `scripts/gitlab-token-rotate.sh --now`: rotate a valid token immediately.
+  It now uses `scripts/lib/gitlab-token.sh`: the token never goes on a
+  command line (curl header on stdin; jq --rawfile; sops sees paths only),
+  and sops gets the worktree's .sops.yaml explicitly (sops looks for it from
+  the current directory, / under systemd — the inline code would have failed
+  on its first real run). notify.sh comes from the packaged scripts dir.
+  Packaged as the whole scripts/ directory (service, check, smoke test).
+- Tests: `tests/gitlab-token-replace.sh` (16) and
+  `tests/gitlab-token-rotate-now.sh` (8), real sops + age with a throwaway
+  key; RED first, GREEN; the publish-path test still 10/10. Live: the
+  current expired token was refused by real GitLab and the (scratch) file
+  left unchanged.
+- Operator next: create the token in the UI, run
+  `scripts/gitlab-token-replace.sh` in a terminal, commit through ivali
+  flow, rebuild.
+
+## Alert email banner (issue #116, !129, CI green, not merged)
 
 - `scripts/notify.sh` sends multipart/alternative: the unchanged plain text
   plus an HTML banner (severity stripe/pill from the first line, host
@@ -267,7 +295,7 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge !127 (#114), !128 (#115) and #116 in that order after CI; then finding 10. The operator replaces the expired token (finding
+Merge !127, !128, !129 and #117 in that order after CI; then finding 10. The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

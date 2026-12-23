@@ -569,7 +569,7 @@
           pkgs.runCommand "gitlab-token-rotate"
             { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.git pkgs.gnugrep pkgs.jq ]; }
             ''
-              bash ${./tests/gitlab-token-rotate.sh} ${./scripts/gitlab-token-rotate.sh}
+              bash ${./tests/gitlab-token-rotate.sh} ${./scripts}/gitlab-token-rotate.sh
               touch $out
             '';
 
@@ -581,6 +581,25 @@
             ''
               export HOME=$TMPDIR
               bash ${./tests/gitlab-runner-health.sh} ${./scripts}/gitlab-runner-health.sh
+              touch $out
+            '';
+
+        # Host GitLab token: replace an expired one, rotate now; the value
+        # never on a command line. Real sops + age, throwaway key (#117).
+        gitlab-token-replace =
+          pkgs.runCommand "gitlab-token-replace"
+            { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep jq sops age diffutils ]; }
+            ''
+              export HOME=$TMPDIR
+              bash ${./tests/gitlab-token-replace.sh} ${./scripts}
+              touch $out
+            '';
+        gitlab-token-rotate-now =
+          pkgs.runCommand "gitlab-token-rotate-now"
+            { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep gnused jq sops age git ]; }
+            ''
+              export HOME=$TMPDIR
+              bash ${./tests/gitlab-token-rotate-now.sh} ${./scripts}
               touch $out
             '';
 

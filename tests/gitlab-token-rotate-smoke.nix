@@ -17,7 +17,7 @@
 { pkgs, ... }:
 
 let
-  rotateScript = ../scripts/gitlab-token-rotate.sh;
+  rotateScript = "${../scripts}/gitlab-token-rotate.sh"; # sources lib/ (#117)
 
   mockApi = pkgs.writeText "mock-gitlab-api.py" ''
     import http.server, json

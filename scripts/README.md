@@ -132,7 +132,8 @@ Installing the configuration:
 | `sops-setup.sh` | Initialize SOPS with age encryption | Manual execution |
 | `sops-breakglass.sh` | Emergency decryption without SOPS key | Manual execution |
 | `rotate-sops-key.sh` | Rotate the SOPS encryption key | Manual execution |
-| `gitlab-token-rotate.sh` | Rotate the host GitLab token before expiry | `gitlab-token-rotate.service` |
+| `gitlab-token-rotate.sh` | Rotate the host GitLab token before expiry (`--now`: rotate a valid token immediately) | `gitlab-token-rotate.service` |
+| `gitlab-token-replace.sh` | Replace an expired, revoked or compromised host token with one created in the GitLab UI (checked with GitLab, written with sops, never echoed) | Manual, in the operator's terminal |
 
 ### Monitoring & Alerting
 

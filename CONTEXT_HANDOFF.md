@@ -18,26 +18,34 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #108)
+## In progress — this branch (issue #109)
 
-`bugfix/gitlab-runner-reconcile-put-msmtp-on-the-unit-path` (the issue title
-is the original proposal; the fix is in notify.sh, the single owner).
+`bugfix/timers-network-jobs-fail-right-after-resume-before`
 
-- Finding 5 was wider than one unit: `gitlab-runner-reconcile`, `ci-deploy`,
-  `deployment-health` and `resend-key-rotate` all call `notify.sh` under
-  unit PATHs without msmtp, so their email alerts were skipped with
-  "sendmail not available". Only the reconciler could send.
-- Fix: `notify.sh` falls back to `/run/current-system/sw/bin/sendmail`
-  (present only when Resend is configured, so "not configured -> skip" is
-  unchanged). All callers run as root or ivali (wheel), which can read
-  `/run/secrets/resend_api_key` (root:wheel 0440).
-- Test: two cases in `tests/notify-recipient.sh` (check `notify-recipient`);
-  RED on main ("sendmail not available"), GREEN here. Runtime: one test
-  alert sent under gitlab-runner-reconcile's unit PATH (no sendmail on it);
-  Resend answered 250 to itsivali@outlook.com.
+- Finding 3: after resume (07:37, 08:07, 08:54 on 2026-12-23) timers fired
+  2–5 s after wake-up; Wi-Fi reconnected at ~7 s and DNS arrived at ~12 s,
+  so gitops-reconciler and deployment-health failed on name resolution.
+  network-online.target only orders boot.
+- Fix: platform.networking publishes `fleet.network.waitOnline`
+  (`networking/wait-online.nix`, `scripts/wait-online.sh`): it waits up to
+  45 s for `gitlab.com` to resolve, and exits 1 when still offline, so
+  systemd *skips* the run (no failure, no OnFailure). The seven timer
+  services that want network-online.target use it as `ExecCondition`:
+  deployment-health, gitlab-runner-health, gitlab-token-rotate,
+  gitops-reconciler, nm-stale-profiles, resend-key-rotate, security-scan.
+  45 s fits deployment-health's 90 s start timeout.
+- Tests: `tests/wait-online.sh` (check `wait-online`, 6 cases) and the eval
+  check `timer-network-wait` (every enabled timer service that wants
+  network-online.target uses the condition); both RED on main (the latter
+  named all seven), GREEN here; a mutation (condition removed from one unit)
+  turned it RED naming only that unit. Live: the built script returns 0 in
+  0.08 s online and 1 with a reason for an unresolvable probe.
+- Not yet observed: an actual resume with the new units (needs deploy).
 
 ## Merged, awaiting verification
 
+- #108 (!120) notify.sh falls back to the system sendmail. Merged
+  2026-12-23; verified with a live alert (250).
 - #107 (!119) the rebuild skip in deployment-health.sh is observer-only;
   the strict GitOps gate always checks. Merged 2026-12-23.
 - #106 (!118) token rotation runs (ExecStart) and retries a stranded push.
@@ -64,12 +72,12 @@ is the original proposal; the fix is in notify.sh, the single owner).
    uses it ("Service has no ExecStart= … Refusing."), so rotation never
    ran. That is why the token expired. Needs a check that the unit runs the
    script.
-3. **Suspend/resume race:** prague suspends when idle. `Persistent=true`
+3. Fixed in #109 (this branch). **Suspend/resume race:** prague suspends when idle. `Persistent=true`
    timers fire on resume before Wi-Fi reconnects (~7–12 s), so the
    reconciler's msmtp fails with "cannot locate host" (07:37, 08:54).
 4. **Slow boot:** userspace took 11 min 7 s on 2026-12-23
    (`nixos-exporter-cache` 4 min 17 s in `systemd-analyze blame`).
-5. Fixed in #108 (this branch): notify.sh callers without msmtp on their
+5. Fixed in #108 (!120): notify.sh callers without msmtp on their
    unit PATH (four units) skipped email.
 6. **Every GitOps deploy is staged with `boot`:** `gitops_activation_mode`
    calls `diff`, but diffutils is not in the gitops-reconciler unit path, so
@@ -164,8 +172,8 @@ is the original proposal; the fix is in notify.sh, the single owner).
 
 ## Next exact action
 
-Merge #108 after CI passes. The operator replaces the expired token (finding
-1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then findings 3–4, and the control-plane roadmap (operator
+Merge #109 after CI passes. The operator replaces the expired token (finding
+1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).
 

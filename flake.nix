@@ -448,6 +448,39 @@
           else
             throw "timer-services-runnable: timer target(s) with no ExecStart or script: ${builtins.concatStringsSep ", " broken}";
 
+        # Network jobs started by timers wait for the network after resume
+        # from suspend (issue #109). network-online.target only orders boot;
+        # on resume the timers fired before Wi-Fi reconnected. Every enabled
+        # timer service that wants network-online.target must use the
+        # fleet.network.waitOnline condition. Evaluation-only.
+        timer-network-wait =
+          let
+            cfg = nixosConfigurations.prague.config;
+            serviceOf = n: t: lib.removeSuffix ".service" (t.timerConfig.Unit or "${n}.service");
+            wantsNet = n: builtins.elem "network-online.target" (cfg.systemd.services.${n}.wants or [ ]);
+            waits = n:
+              let c = cfg.systemd.services.${n}.serviceConfig.ExecCondition or [ ]; in
+              (cfg.fleet ? network && cfg.fleet.network ? waitOnline)
+              && builtins.any
+                (x: lib.hasInfix (builtins.unsafeDiscardStringContext "${cfg.fleet.network.waitOnline}/bin/wait-online")
+                  (builtins.unsafeDiscardStringContext x))
+                (lib.toList c);
+            missing = lib.filter (n: cfg.systemd.services ? ${n} && wantsNet n && !(waits n))
+              (lib.unique (lib.mapAttrsToList serviceOf (lib.filterAttrs (_: t: t.enable) cfg.systemd.timers)));
+          in
+          if missing == [ ] then
+            pkgs.runCommand "timer-network-wait" { } "touch $out"
+          else
+            throw "timer-network-wait: network timer service(s) without the fleet.network.waitOnline ExecCondition: ${builtins.concatStringsSep ", " missing}";
+
+        wait-online =
+          pkgs.runCommand "wait-online"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep ]; }
+            ''
+              bash ${./tests/wait-online.sh} ${./scripts/wait-online.sh}
+              touch $out
+            '';
+
         # The rebuild skip in deployment-health.sh is for observers only; the
         # strict GitOps post-deploy gate always checks (issue #107).
         deployment-health-rebuild =

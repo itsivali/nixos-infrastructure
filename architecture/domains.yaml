@@ -68,6 +68,7 @@ domains:
     internal:
       - networking/networkmanager.nix
       - networking/time.nix
+      - networking/wait-online.nix
     allowed_dependencies:
       - core.*
     forbidden_dependencies: ["*"]

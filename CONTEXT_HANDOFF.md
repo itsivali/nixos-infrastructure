@@ -18,28 +18,27 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #104)
+## In progress — this branch (issue #105)
 
-`bugfix/gitlab-runner-health-wait-for-the-network-before-t` (the issue title
-predates the diagnosis; it is not a network race).
+`bugfix/gitops-put-diffutils-on-the-reconciler-path-every-`
 
-- Finding: `gitlab-runner-health` had failed on every run for at least three
-  days (11/11 UNHEALTHY) and triggered `gitlab-runner-reconcile` each time.
-  Both GitLab checks only understood `https://` remotes. The GitOps remote is
-  `git@gitlab.com:…`, so the script curled the SSH string ("Cannot reach
-  GitLab") and fell through to `git ls-remote` as root without a key
-  ("Cannot access repository").
-- Fix: `gitlab_remote_parse` (https, scp-style SSH, ssh://) feeds both
-  checks; the repository goes through the API with the token. A booting
-  system (`initializing`/`starting`) is a warning, not a runner failure.
-  `RUNNER_HEALTH_STATE_FILE` overrides the state path (tests).
-- Tests: `tests/gitlab-runner-health.sh` (13 cases, check
-  `gitlab-runner-health`); RED on main, GREEN here. Live run as ivali:
-  "GitLab reachable" now passes; the repository check fails, correctly,
-  because the token is expired (below).
+- Finding 6 below: `gitops_activation_mode` calls `diff`, which was not on
+  the gitops-reconciler unit PATH, so every deploy was staged for boot.
+- Fix: diffutils in the unit path (`automation/gitops-reconciler.nix`).
+- Test: the `gitops-activation-mode` check now runs under the unit's own
+  `environment.PATH` instead of a hand-picked `nativeBuildInputs` (which
+  supplied diffutils and hid the bug). RED on main (both "unchanged … switches"
+  cases got boot), GREEN here (9/9).
+- Checked before enabling switch deploys: `deployment-health.sh` (the
+  post-switch gate) passes under the unit PATH; `ping` comes from inetutils.
+- Rollout: the reconciler that picks this up is the old unit, so this one
+  deploy is still staged for boot; switch deploys start after the next
+  reboot (or one manual `nixos-rebuild switch`).
 
 ## Merged, awaiting verification
 
+- #104 (!116) runner health understands the SSH remote. Merged 2026-12-23;
+  it will report the expired token (finding 1) until that is replaced.
 - #102 (!114) activation exchange out of the checkout, and #103 (!115) alert
   recipient → itsivali@outlook.com. Deployed 2026-12-23 08:57 by the
   operator (`nixos-rebuild switch`). `/var/lib/gitops/activate` is gone and
@@ -69,8 +68,10 @@ predates the diagnosis; it is not a network race).
    `! diff` is always true ("display stack changed" on 4/4 deploys since
    #92, including 12:03 today, where new == running). The
    `gitops-activation-mode` check adds diffutils itself, which hides it.
-   Fix: add diffutils to the unit path, plus an eval check that every tool
-   the script calls is on the path.
+   Fixed in #105 (this branch).
+7. `pgrep` (procps) is not on the reconciler unit PATH:
+   `deployment-health.sh` line ~523 then always reports no concurrent
+   `nixos-rebuild`. Harmless to the gate, but wrong; add procps with a test.
 
 ## Deployment state on prague (runtime, not repository)
 
@@ -156,7 +157,7 @@ predates the diagnosis; it is not a network race).
 
 ## Next exact action
 
-Merge #104 after CI passes. Then: token-rotate ExecStart (finding 2), with
+Merge #105 after CI passes. Then: token-rotate ExecStart (finding 2), with
 the operator replacing the expired token (finding 1); then findings 3–5, and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

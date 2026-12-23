@@ -4,9 +4,9 @@
 #
 # Purpose
 # -------
-# Provides a Prometheus exporter that exposes NixOS-specific metrics
-# (generation count, store size, uptime, git status, deployment health)
-# via a socat-based HTTP endpoint on port 9101.
+# Exposes NixOS-specific metrics (generations, store size, uptime, git
+# status of the infrastructure checkout, deployment health) on
+# 127.0.0.1:9101 for Prometheus.
 #
 # Ownership
 # ---------
@@ -14,10 +14,16 @@
 #
 # Responsibilities
 # ----------------
-# - Generate and serve NixOS metrics (generations, uptime, git status, etc.)
-# - Maintain a cache updated every 15 minutes for heavy metrics (store size)
-# - Register as a Prometheus scrape target
-# - Expose the exporter port in the firewall
+# - nixos-exporter-collect.timer (30 s): scripts/nixos-exporter-collect.sh
+#   writes /var/lib/nixos-exporter/metrics.prom; unreadable sources are
+#   omitted, never reported as 0
+# - nixos-exporter: socat serves that file (scripts/nixos-exporter-serve.sh,
+#   503 before the first collection); a scrape costs a cat
+# - nixos-exporter-cache.timer (hourly): slow metrics (store size)
+#
+# History: every scrape used to run nix-env, git and jq under
+# CPUQuota=0.25% and MemoryMax=16M; scrapes piled up and the exporter
+# stopped answering, and hidden sources were reported as 0 (issue #112).
 #
 ##############################################################################
 
@@ -36,67 +42,19 @@ let
   };
 
   # Main exporter runs every 5 minutes (lightweight operations only)
-  nixosExporterScript = pkgs.writeShellScript "nixos-exporter" ''
-        #!/bin/sh
-        set -euo pipefail
+  collectScript = pkgs.writeShellApplication {
+    name = "nixos-exporter-collect";
+    runtimeInputs = with pkgs; [ coreutils findutils gnused gawk git jq ];
+    text = builtins.readFile ../scripts/nixos-exporter-collect.sh;
+  };
 
-        CACHE_FILE="/var/cache/nixos-exporter/metrics"
-        METRICS_FILE=$(mktemp /tmp/nixos-exporter-XXXXXX)
-        trap 'rm -f "$METRICS_FILE"' EXIT
+  serveScript = pkgs.writeShellApplication {
+    name = "nixos-exporter-serve";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = builtins.readFile ../scripts/nixos-exporter-serve.sh;
+  };
 
-        cat > "$METRICS_FILE" << EOF
-    # HELP nixos_generation_current Current NixOS generation number
-    # TYPE nixos_generation_current gauge
-    nixos_generation_current $(nix-env --list-generations --profile /nix/var/nix/profiles/system 2>/dev/null | tail -1 | awk '{print $1}' || echo 0)
-
-    # HELP nixos_generation_total Total number of NixOS generations
-    # TYPE nixos_generation_total gauge
-    nixos_generation_total $(nix-env --list-generations --profile /nix/var/nix/profiles/system 2>/dev/null | wc -l || echo 0)
-
-    $(cat "$CACHE_FILE" 2>/dev/null || echo "# cache not ready")
-
-    # HELP nixos_system_uptime_seconds System uptime in seconds
-    # TYPE nixos_system_uptime_seconds gauge
-    nixos_system_uptime_seconds $(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)
-
-    # HELP nixos_git_dirty Whether the git repo has uncommitted changes (1=yes, 0=no)
-    # TYPE nixos_git_dirty gauge
-    nixos_git_dirty $(cd /home/ivali/nixos-infrastructure 2>/dev/null && git status --porcelain 2>/dev/null | wc -l | tr -d ' ' || echo 0)
-
-    # HELP nixos_git_behind Number of commits behind remote
-    # TYPE nixos_git_behind gauge
-    nixos_git_behind $(cd /home/ivali/nixos-infrastructure 2>/dev/null && git rev-list --count HEAD..@{u} 2>/dev/null || echo 0)
-
-    # HELP nixos_deployment_health_last_check_timestamp Timestamp of last successful health check
-    # TYPE nixos_deployment_health_last_check_timestamp gauge
-    nixos_deployment_health_last_check_timestamp $(stat -c %Y /tmp/deployment-health-last-ok 2>/dev/null || echo 0)
-
-    # HELP nixos_deployment_health_status Last health check status (1=ok, 0=fail)
-    # TYPE nixos_deployment_health_status gauge
-    nixos_deployment_health_status $([ -f /tmp/deployment-health-last-ok ] && echo 1 || echo 0)
-
-    # HELP nixos_deployment_health_passed Number of passed checks
-    # TYPE nixos_deployment_health_passed gauge
-    nixos_deployment_health_passed $(${pkgs.jq}/bin/jq '.passed // 0' /var/lib/deployment-health/last-results.json 2>/dev/null || echo 0)
-
-    # HELP nixos_deployment_health_warned Number of warned checks
-    # TYPE nixos_deployment_health_warned gauge
-    nixos_deployment_health_warned $(${pkgs.jq}/bin/jq '.warned // 0' /var/lib/deployment-health/last-results.json 2>/dev/null || echo 0)
-
-    # HELP nixos_deployment_health_failed Number of failed checks
-    # TYPE nixos_deployment_health_failed gauge
-    nixos_deployment_health_failed $(${pkgs.jq}/bin/jq '.failed // 0' /var/lib/deployment-health/last-results.json 2>/dev/null || echo 0)
-
-    # HELP nixos_deployment_health_duration_seconds Health check duration
-    # TYPE nixos_deployment_health_duration_seconds gauge
-    nixos_deployment_health_duration_seconds $(${pkgs.jq}/bin/jq '.duration_seconds // 0' /var/lib/deployment-health/last-results.json 2>/dev/null || echo 0)
-    EOF
-
-          echo "HTTP/1.1 200 OK"
-          echo "Content-Type: text/plain; version=0.0.4"
-          echo ""
-          cat "$METRICS_FILE"
-  '';
+  metricsFile = "/var/lib/nixos-exporter/metrics.prom";
 
 in
 {
@@ -115,34 +73,55 @@ in
       description = "NixOS Prometheus Exporter";
       after = [ "network.target" ];
       wantedBy = [ "multi-user.target" ];
-
-      path = with pkgs; [
-        bash
-        coreutils
-        findutils
-        gawk
-        git
-        jq
-        nix
-        util-linux
-      ];
+      environment.EXPORTER_METRICS_FILE = metricsFile;
 
       serviceConfig = {
         Type = "simple";
-        ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:${toString cfg.port},fork,reuseaddr,bind=127.0.0.1 SYSTEM:'${nixosExporterScript}'";
+        # Serves the collected file only; max-children bounds the forks.
+        ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:${toString cfg.port},fork,reuseaddr,bind=127.0.0.1,max-children=8 EXEC:${serveScript}/bin/nixos-exporter-serve";
         Restart = "always";
         RestartSec = 5;
-        MemoryMax = "16M";
-        CPUQuota = "0.25%";
+        MemoryMax = "32M";
+        CPUQuota = "5%";
         CPUWeight = 15;
 
         # Hardening
-        CacheDirectory = "nixos-exporter";
+        DynamicUser = true;
         NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectHome = true;
         ProtectSystem = "strict";
-        ReadOnlyPaths = [ "/nix/store" "/proc" "/sys" ];
+      };
+    };
+
+    # Collector: root, so it can read the health results (0600) and the
+    # profile links; the checkout is mounted read-only.
+    systemd.services.nixos-exporter-collect = {
+      description = "Collect NixOS exporter metrics";
+      environment.EXPORTER_METRICS_FILE = metricsFile;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${collectScript}/bin/nixos-exporter-collect";
+        StateDirectory = "nixos-exporter";
+        StateDirectoryMode = "0755";
+        CPUQuota = "10%";
+        MemoryMax = "64M";
+        Nice = 10;
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        PrivateNetwork = true;
+        ProtectSystem = "strict";
+        ProtectHome = "read-only";
+      };
+    };
+
+    systemd.timers.nixos-exporter-collect = {
+      description = "Collect NixOS exporter metrics every 30 seconds";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "30s";
+        OnUnitActiveSec = "30s";
+        AccuracySec = "5s";
       };
     };
 

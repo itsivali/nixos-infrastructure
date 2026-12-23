@@ -421,6 +421,30 @@
               touch $out
             '';
 
+        # nixos-exporter (issue #112): a timer collects into a file and socat
+        # only serves it. Every scrape used to run nix-env, git and jq under
+        # CPUQuota=0.25% / MemoryMax=16M until the exporter stopped
+        # answering; hidden sources were reported as 0.
+        nixos-exporter =
+          let
+            cfg = nixosConfigurations.prague.config;
+            serve = cfg.systemd.services.nixos-exporter.serviceConfig.ExecStart;
+            failures =
+              lib.optional (!(lib.hasInfix "max-children=" serve)) "nixos-exporter socat has no max-children bound"
+              ++ lib.optional (!(lib.hasInfix "nixos-exporter-serve" serve)) "nixos-exporter does not serve the collected file"
+              ++ lib.optional (!(cfg.systemd.timers ? nixos-exporter-collect)) "no nixos-exporter-collect timer";
+          in
+          if failures != [ ] then
+            throw "nixos-exporter: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "nixos-exporter"
+              { nativeBuildInputs = with pkgs; [ bash coreutils findutils gnused gnugrep gawk git jq prometheus.cli ]; }
+              ''
+                export HOME=$TMPDIR
+                bash ${./tests/nixos-exporter-collect.sh} ${./scripts/nixos-exporter-collect.sh} ${./scripts/nixos-exporter-serve.sh}
+                touch $out
+              '';
+
         # nixos-exporter's cache (issue #111): valid exposition, store size
         # from the daemon (never du), and no boot catch-up: its Persistent
         # timer ran a 10-minute store walk in the boot transaction.

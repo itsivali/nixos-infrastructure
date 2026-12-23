@@ -2372,18 +2372,23 @@ services.loki
 Observability NixOS Exporter
 Purpose
 -------
-Provides a Prometheus exporter that exposes NixOS-specific metrics
-(generation count, store size, uptime, git status, deployment health)
-via a socat-based HTTP endpoint on port 9101.
+Exposes NixOS-specific metrics (generations, store size, uptime, git
+status of the infrastructure checkout, deployment health) on
+127.0.0.1:9101 for Prometheus.
 Ownership
 ---------
 Willis Ivali <ivali>
 Responsibilities
 ----------------
-- Generate and serve NixOS metrics (generations, uptime, git status, etc.)
-- Maintain a cache updated every 15 minutes for heavy metrics (store size)
-- Register as a Prometheus scrape target
-- Expose the exporter port in the firewall
+- nixos-exporter-collect.timer (30 s): scripts/nixos-exporter-collect.sh
+  writes /var/lib/nixos-exporter/metrics.prom; unreadable sources are
+  omitted, never reported as 0
+- nixos-exporter: socat serves that file (scripts/nixos-exporter-serve.sh,
+  503 before the first collection); a scrape costs a cat
+- nixos-exporter-cache.timer (hourly): slow metrics (store size)
+History: every scrape used to run nix-env, git and jq under
+CPUQuota=0.25% and MemoryMax=16M; scrapes piled up and the exporter
+stopped answering, and hidden sources were reported as 0 (issue #112).
 #############################################################################
 
 ## observability/otel.nix

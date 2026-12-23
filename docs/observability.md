@@ -191,7 +191,7 @@ If Prometheus is unavailable, the system itself should remain functional.
 | Alloy           | local/system service | Journal/log collection                   | ~24 MB / ~0.5% CPU  |
 | Alertmanager    | `127.0.0.1:9093`     | Alert grouping/routing                   | ~16 MB / ~0.5% CPU  |
 | Node Exporter   | `127.0.0.1:9100`     | Host metrics                             | ~8 MB / ~0.5% CPU   |
-| NixOS Exporter  | `127.0.0.1:9101`     | NixOS-specific metrics                   | ~16 MB / ~0.25% CPU |
+| NixOS Exporter  | `127.0.0.1:9101`     | NixOS-specific metrics                   | ≤32 MB / ≤5% CPU    |
 | Health Endpoint | `127.0.0.1:9102`     | System health contract                   | ~8 MB / ~0.25% CPU  |
 | OTel Collector  | `127.0.0.1:8888`     | OpenTelemetry telemetry                  | ~24 MB / ~0.5% CPU  |
 
@@ -360,16 +360,42 @@ Metrics should be selected based on operational value rather than collecting eve
 
 # 10. NixOS Exporter
 
-The NixOS exporter exposes NixOS-specific platform state.
+The NixOS exporter exposes NixOS-specific platform state
+(`observability/nixos-exporter.nix`).
 
-Current metrics include:
+How it works (issue #112):
+
+- `nixos-exporter-collect.timer` runs `scripts/nixos-exporter-collect.sh`
+  every 30 s (root, read-only checkout, no network). It writes
+  `/var/lib/nixos-exporter/metrics.prom` atomically.
+- `nixos-exporter` (socat, `max-children=8`) serves that file through
+  `scripts/nixos-exporter-serve.sh`. A scrape costs a `cat`. Before the
+  first collection it answers 503, so the target shows as down.
+- `nixos-exporter-cache.timer` (hourly) adds slow metrics through
+  `scripts/nixos-exporter-cache.sh`; the collector passes through only
+  well-formed lines from it.
+- A source that cannot be read is **omitted** (absent means unknown); it is
+  never reported as 0. Before #112 every scrape ran nix-env, git and jq
+  under `CPUQuota=0.25%`, the exporter stopped answering, and hidden
+  sources were reported as 0.
+
+Current metrics:
 
 ```text
-nixos_generation_current
-nixos_generation_total
-nixos_system_closure_size_bytes
-nixos_flake_inputs
+nixos_generation_current                     current system generation
+nixos_generations                            number of system generations
+nixos_system_uptime_seconds
+nixos_git_dirty                              infrastructure checkout dirty (1/0)
+nixos_git_behind                             commits behind its upstream
+nixos_deployment_health_status               last health check: 1 = no failed checks
+nixos_deployment_health_{passed,warned,failed,duration_seconds}
+nixos_deployment_health_last_check_timestamp
+nixos_store_size_bytes                       NAR total from the Nix daemon (hourly)
+nixos_flake_inputs                           nodes in the system's flake.lock (hourly)
+nixos_exporter_collected_timestamp_seconds   staleness of everything above
 ```
+
+Check it with `curl -s http://127.0.0.1:9101/metrics | promtool check metrics`.
 
 The exporter should remain focused on **NixOS operational state**.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # nixos-exporter-cache.sh — slow-changing NixOS metrics for nixos-exporter
 #
-# Writes a Prometheus exposition fragment that nixos-exporter appends to its
-# output. Run hourly by nixos-exporter-cache.timer (observability/
+# Writes a Prometheus exposition fragment that the nixos-exporter collector
+# (scripts/nixos-exporter-collect.sh) includes. Run hourly by nixos-exporter-cache.timer (observability/
 # nixos-exporter.nix), never as a boot catch-up.
 #
 # It used to run `du -sb /nix/store` (4–10 minutes per run under

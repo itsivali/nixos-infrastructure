@@ -421,6 +421,33 @@
               touch $out
             '';
 
+        # The zsh prompt (home/shell/core/prompt.nix, issue #110): rendered
+        # from the exact starship.toml Home Manager installs. Its colours
+        # come from theme/mokka only: the palette must equal the Mokka
+        # palette and no style may carry a hex literal of its own.
+        shell-prompt =
+          let
+            hm = nixosConfigurations.prague.config.home-manager.users.ivali;
+            settings = hm.programs.starship.settings;
+            mokka = (import ./theme/mokka/colors.nix).palette;
+            expected = lib.mapAttrs (_: v: "#${v}") mokka;
+            rest = builtins.toJSON (removeAttrs settings [ "palettes" ]);
+            failures =
+              lib.optional ((settings.palette or "") != "mokka") "palette is not \"mokka\""
+              ++ lib.optional ((settings.palettes.mokka or { }) != expected) "palettes.mokka differs from theme/mokka/colors.nix"
+              ++ lib.optional (builtins.match ".*#[0-9A-Fa-f]{6}.*" rest != null) "a style uses a hex literal instead of a palette name";
+            toml = hm.home.file."/home/ivali/.config/starship.toml".source;
+          in
+          if failures != [ ] then
+            throw "shell-prompt: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "shell-prompt"
+              { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.git pkgs.gawk ]; }
+              ''
+                bash ${./tests/shell-prompt.sh} ${hm.programs.starship.package}/bin/starship ${toml}
+                touch $out
+              '';
+
         notify-recipient =
           pkgs.runCommand "notify-recipient"
             { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused ]; }

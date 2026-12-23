@@ -2,7 +2,9 @@ package operations
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -14,11 +16,23 @@ import (
 // healthService implements HealthService.
 type healthService struct {
 	repoDir string
+
+	// run executes a command and returns its combined output; lookupHost
+	// resolves a name. Both are replaced in tests.
+	run        func(ctx context.Context, name string, args ...string) ([]byte, error)
+	lookupHost func(ctx context.Context, host string) ([]string, error)
 }
 
 // NewHealthService creates a health service.
 func NewHealthService(repoDir string) *healthService {
-	return &healthService{repoDir: repoDir}
+	return &healthService{
+		repoDir: repoDir,
+		run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			// #nosec G204 -- callers pass fixed command names and arguments.
+			return exec.CommandContext(ctx, name, args...).CombinedOutput()
+		},
+		lookupHost: net.DefaultResolver.LookupHost,
+	}
 }
 
 func (h *healthService) Check(ctx context.Context) (*OverallHealth, error) {
@@ -55,8 +69,9 @@ func (h *healthService) Check(ctx context.Context) (*OverallHealth, error) {
 		"grafana-server.service",
 	}
 	for _, svc := range services {
-		name := strings.TrimSuffix(svc, ".service")
-		health.Components[name] = h.checkSystemdService(ctx, svc)
+		if comp, present := h.serviceComponent(ctx, svc); present {
+			health.Components[strings.TrimSuffix(svc, ".service")] = comp
+		}
 	}
 
 	// Check NixOS generation
@@ -103,7 +118,7 @@ func (h *healthService) CheckComponent(ctx context.Context, name string) (*Compo
 
 func (h *healthService) checkSystemd(ctx context.Context) ComponentHealth {
 	comp := ComponentHealth{Name: "systemd", Healthy: true, Status: "running"}
-	out, err := exec.CommandContext(ctx, "systemctl", "is-system-running").CombinedOutput()
+	out, err := h.run(ctx, "systemctl", "is-system-running")
 	status := strings.TrimSpace(string(out))
 	if err != nil || status != "running" {
 		comp.Healthy = false
@@ -115,10 +130,14 @@ func (h *healthService) checkSystemd(ctx context.Context) ComponentHealth {
 
 func (h *healthService) checkNetwork(ctx context.Context) ComponentHealth {
 	comp := ComponentHealth{Name: "network", Healthy: true, Status: "ok"}
-	cmd := exec.CommandContext(ctx, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+	out, err := h.run(ctx, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
 		"--max-time", "5", "https://1.1.1.1")
-	out, err := cmd.Output()
-	if err != nil || strings.TrimSpace(string(out)) != "200" {
+	// Any HTTP answer proves connectivity: https://1.1.1.1 answers 301
+	// (to one.one.one.one), and requiring 200 reported "no internet" while
+	// the network worked (issue #114). "000" means no answer.
+	code := strings.TrimSpace(string(out))
+	answered := strings.HasPrefix(code, "2") || strings.HasPrefix(code, "3")
+	if err != nil || !answered {
 		comp.Healthy = false
 		comp.Status = "no internet"
 		comp.Message = "internet connectivity check failed"
@@ -128,33 +147,40 @@ func (h *healthService) checkNetwork(ctx context.Context) ComponentHealth {
 
 func (h *healthService) checkTailscale(ctx context.Context) ComponentHealth {
 	comp := ComponentHealth{Name: "tailscale", Healthy: true, Status: "connected"}
-	out, err := exec.CommandContext(ctx, "tailscale", "status").CombinedOutput()
-	if err != nil {
+	// The JSON BackendState, not text grepping: the text output never
+	// contained the words the old check looked for (issue #114).
+	out, err := h.run(ctx, "tailscale", "status", "--json")
+	var st struct{ BackendState string }
+	if err != nil || json.Unmarshal(out, &st) != nil || st.BackendState == "" {
 		comp.Healthy = false
 		comp.Status = "not running"
 		comp.Message = "tailscale not available"
 		return comp
 	}
-	if !strings.Contains(string(out), "vpn") && !strings.Contains(string(out), "Connected") {
-		comp.Healthy = false
-		comp.Status = "disconnected"
+	switch st.BackendState {
+	case "Running":
+	case "NeedsLogin":
+		comp.Healthy, comp.Status = false, "needs login"
+	default:
+		comp.Healthy, comp.Status = false, strings.ToLower(st.BackendState)
 	}
 	return comp
 }
 
 func (h *healthService) checkDNS(ctx context.Context) ComponentHealth {
 	comp := ComponentHealth{Name: "dns", Healthy: true, Status: "ok"}
-	if out, err := exec.CommandContext(ctx, "host", "gitlab.com").CombinedOutput(); err != nil {
+	// The resolver, not the `host` binary, which a service PATH may lack.
+	if _, err := h.lookupHost(ctx, "gitlab.com"); err != nil {
 		comp.Healthy = false
 		comp.Status = "failed"
-		comp.Message = string(out)
+		comp.Message = err.Error()
 	}
 	return comp
 }
 
 func (h *healthService) checkDisk(ctx context.Context, mount string) ComponentHealth {
 	comp := ComponentHealth{Name: "disk", Healthy: true, Status: "ok"}
-	out, err := exec.CommandContext(ctx, "df", "-h", mount).CombinedOutput()
+	out, err := h.run(ctx, "df", "-h", mount)
 	if err != nil {
 		comp.Healthy = false
 		comp.Status = "error"
@@ -182,7 +208,7 @@ func (h *healthService) checkDisk(ctx context.Context, mount string) ComponentHe
 
 func (h *healthService) checkSystemdService(ctx context.Context, name string) ComponentHealth {
 	comp := ComponentHealth{Name: name, Healthy: false, Status: "inactive"}
-	out, err := exec.CommandContext(ctx, "systemctl", "is-active", name).CombinedOutput()
+	out, err := h.run(ctx, "systemctl", "is-active", name)
 	status := strings.TrimSpace(string(out))
 	if err == nil && status == "active" {
 		comp.Healthy = true
@@ -199,9 +225,21 @@ func (h *healthService) getCurrentGeneration(ctx context.Context) int {
 }
 
 func (h *healthService) getCurrentCommit(ctx context.Context) string {
-	out, err := exec.CommandContext(ctx, "git", "-C", h.repoDir, "rev-parse", "--short", "HEAD").CombinedOutput()
+	out, err := h.run(ctx, "git", "-C", h.repoDir, "rev-parse", "--short", "HEAD")
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// serviceComponent reports a unit's health and whether it belongs in the
+// report.
+// A unit this host does not have (LoadState not-found) is omitted: it is
+// not configured here, so "inactive" would be a false failure (issue #114).
+func (h *healthService) serviceComponent(ctx context.Context, unit string) (ComponentHealth, bool) {
+	out, err := h.run(ctx, "systemctl", "show", "-p", "LoadState", "--value", unit)
+	if err == nil && strings.TrimSpace(string(out)) == "not-found" {
+		return ComponentHealth{}, false
+	}
+	return h.checkSystemdService(ctx, unit), true
 }

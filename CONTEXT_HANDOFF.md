@@ -18,23 +18,47 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #113): control-plane API v1, MR 1
+## In progress — this branch (issue #114): API MR 1b, health false negatives
 
-`feature/api-v1-contract-versioned-read-routes-envelope-req`
+`bugfix/operations-health-reports-false-negatives-network-`
+
+- `internal/operations/health.go`: command execution and name resolution
+  are injectable (`run`, `lookupHost`; tests stub them).
+- network: any HTTP answer (2xx/3xx) is connectivity (https://1.1.1.1
+  answers 301; the old check required 200).
+- tailscale: `tailscale status --json` BackendState (Running → connected,
+  NeedsLogin → needs login, else the state); the old check grepped text for
+  words it never contains.
+- dns: Go resolver instead of the `host` binary (absent from service PATHs).
+- units with LoadState not-found are omitted (not configured here).
+- Tests: `internal/operations/health_test.go` (7 tests; the 4 bug cases RED
+  after a behaviour-preserving seam refactor, all GREEN). Live via the
+  branch's `ivali api`: network/tailscale/dns ok, operations-web-ui and
+  grafana-server omitted; the only failure, systemd "degraded", is true
+  (gitlab-runner-health/reconcile failed on the expired token).
+
+Next after this: alert accuracy and fatigue (runner reconcile mails twice
+per run and after every successful run; an expired token reads "Repo:
+inaccessible"), then the HTML alert-email banner (operator request
+2026-12-23: prague, fastfetch-style).
+
+## Control-plane API v1 — plan and status
+
+MR 1 merged 2026-12-23 as !126 (#113).
 
 Plan (operator-approved 2026-12-23; decisions: keep legacy /api/* until
 MR 2, then remove; GUI embedded with go:embed later):
 
 | MR | Scope |
 |---|---|
-| 1 (this) | v1 contract: read routes under /api/v1, envelope, X-Request-ID, no error leaks, JSON 404/405, docs/api/openapi.yaml checked against the route table |
-| 1b | Fix finding 9 (health false negatives) before anything displays health |
+| 1 (done, !126) | v1 contract: read routes under /api/v1, envelope, X-Request-ID, no error leaks, JSON 404/405, docs/api/openapi.yaml checked against the route table |
+| 1b (this branch, #114) | Fix finding 9 (health false negatives) |
 | 2 | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
 | 3 | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
 | 4 | Operator identity + roles, enforced server-side |
 | 5+ | Enable the service on prague behind Tailscale; embedded GUI |
 
-MR 1 contents:
+MR 1 contents (merged):
 - `internal/api/v1.go`: `v1Routes` (single table for mux, 404/405 and the
   OpenAPI test), Go 1.22 method patterns, envelope
   `{"data","meta":{"request_id"}}` / `{"error":{"code","message","request_id"}}`,
@@ -50,18 +74,6 @@ MR 1 contents:
   Handler() refactor, GREEN; the 55 legacy tests unchanged and passing).
   Live: the branch's `ivali api` on 127.0.0.1:18080 served all 7 routes
   with real prague data; 401/405(+Allow)/404 envelopes verified.
-
-## New finding 9 (2026-12-23): operations health reports false negatives
-
-`internal/operations/health.go`, seen through GET /api/v1/health:
-- network: curls https://1.1.1.1 and requires 200; it answers 301 → always
-  "no internet".
-- tailscale: greps `tailscale status` text for "vpn"/"Connected", which the
-  current output never contains → always "disconnected" (JSON BackendState
-  is "Running").
-- operations-web-ui, grafana-server: a hard-coded unit list; units not
-  configured on prague are reported "inactive" instead of omitted.
-Fix in MR 1b, before any GUI shows health.
 
 ## Merged, awaiting verification
 
@@ -206,7 +218,7 @@ Fix in MR 1b, before any GUI shows health.
 
 ## Next exact action
 
-Merge #113 after CI passes, then MR 1b (finding 9). The operator replaces the expired token (finding
+Merge #114 after CI passes; then alert accuracy/fatigue, then the email banner. The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

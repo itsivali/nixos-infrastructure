@@ -429,6 +429,17 @@
               touch $out
             '';
 
+        # Runner health against an SSH GitOps remote (issue #104): it used to
+        # curl the SSH string and fail every run, triggering reconcile.
+        gitlab-runner-health =
+          pkgs.runCommand "gitlab-runner-health"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.git pkgs.jq ]; }
+            ''
+              export HOME=$TMPDIR
+              bash ${./tests/gitlab-runner-health.sh} ${./scripts/gitlab-runner-health.sh}
+              touch $out
+            '';
+
         # GitOps privilege boundary (scripts/gitops-activate.sh). The
         # reconciler is unprivileged and must not depend on sudo (it ran with
         # NoNewPrivileges and no sudo on PATH, so activation always failed),

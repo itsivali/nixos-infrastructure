@@ -18,30 +18,59 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #103)
+## In progress — this branch (issue #104)
 
-`bugfix/notifications-send-alerts-to-the-resend-account-ow`: alert email goes
-to `itsivali@outlook.com` (`fleet.notifications.email`, the option default and
-the notify.sh fallback). Tests: `notifications-email` check and
-`tests/notify-recipient.sh`, RED on main, GREEN here.
+`bugfix/gitlab-runner-health-wait-for-the-network-before-t` (the issue title
+predates the diagnosis; it is not a network race).
 
-## Merged, awaiting rollout (issue #102, !114)
+- Finding: `gitlab-runner-health` had failed on every run for at least three
+  days (11/11 UNHEALTHY) and triggered `gitlab-runner-reconcile` each time.
+  Both GitLab checks only understood `https://` remotes. The GitOps remote is
+  `git@gitlab.com:…`, so the script curled the SSH string ("Cannot reach
+  GitLab") and fell through to `git ls-remote` as root without a key
+  ("Cannot access repository").
+- Fix: `gitlab_remote_parse` (https, scp-style SSH, ssh://) feeds both
+  checks; the repository goes through the API with the token. A booting
+  system (`initializing`/`starting`) is a warning, not a runner failure.
+  `RUNNER_HEALTH_STATE_FILE` overrides the state path (tests).
+- Tests: `tests/gitlab-runner-health.sh` (13 cases, check
+  `gitlab-runner-health`); RED on main, GREEN here. Live run as ivali:
+  "GitLab reachable" now passes; the repository check fails, correctly,
+  because the token is expired (below).
 
-- Finding (first Hyprland boot, 2026-12-23): GitOps never deployed. The
-  activation exchange (#92) lived in `/var/lib/gitops/activate`, inside the
-  reconciler's git checkout. `gitops-activate` wrote `result.json` there,
-  the dirty-tree guard saw an untracked file, and every run logged
-  "Working tree dirty (untracked files) — skipping" and exited 1.
-- Fix: the exchange moves to `/var/lib/gitops-activate`. Nix
-  (`automation/gitops-reconciler.nix`, `activateDir`) passes it to both units
-  as `GITOPS_ACTIVATE_DIR`, and the script defaults match. A tmpfiles `R`
-  rule removes the stale `/var/lib/gitops/activate` on activation.
-- Regression test: the `gitops-privilege` check fails if the activation dir,
-  the path unit or a script default is inside the checkout. It was RED on
-  main with all four failures, and is GREEN on this branch.
-- Rollout: the broken reconciler cannot pull this fix, so the operator
-  runs one `sudo nixos-rebuild switch --flake .#prague` after merge (the
-  change touches no display-stack unit, so `switch` is safe).
+## Merged, awaiting verification
+
+- #102 (!114) activation exchange out of the checkout, and #103 (!115) alert
+  recipient → itsivali@outlook.com. Deployed 2026-12-23 08:57 by the
+  operator (`nixos-rebuild switch`). `/var/lib/gitops/activate` is gone and
+  the checkout is clean. VERIFIED at runtime 12:02–12:03: the reconciler
+  built main, `gitops-activate` returned ok, and Resend accepted the email
+  to outlook (smtpstatus=250). It staged with `boot`, wrongly (finding 6).
+
+## New findings 2026-12-23 (not yet fixed; next MRs)
+
+1. **`gitlab_token` (secrets/gitlab.yaml) is expired** — GitLab answers
+   "Token is expired". Operator: create a new PAT and `sops` it in. Rotation
+   cannot recover an already-expired token.
+2. **`gitlab-token-rotate.service` has no ExecStart** —
+   `automation/gitlab-token-rotate.nix` defines `rotateScript` but never
+   uses it ("Service has no ExecStart= … Refusing."), so rotation never
+   ran. That is why the token expired. Needs a check that the unit runs the
+   script.
+3. **Suspend/resume race:** prague suspends when idle. `Persistent=true`
+   timers fire on resume before Wi-Fi reconnects (~7–12 s), so the
+   reconciler's msmtp fails with "cannot locate host" (07:37, 08:54).
+4. **Slow boot:** userspace took 11 min 7 s on 2026-12-23
+   (`nixos-exporter-cache` 4 min 17 s in `systemd-analyze blame`).
+5. `gitlab-runner-reconcile`: "notify.sh: sendmail not available" — msmtp
+   is missing from its unit path.
+6. **Every GitOps deploy is staged with `boot`:** `gitops_activation_mode`
+   calls `diff`, but diffutils is not in the gitops-reconciler unit path, so
+   `! diff` is always true ("display stack changed" on 4/4 deploys since
+   #92, including 12:03 today, where new == running). The
+   `gitops-activation-mode` check adds diffutils itself, which hides it.
+   Fix: add diffutils to the unit path, plus an eval check that every tool
+   the script calls is on the path.
 
 ## Deployment state on prague (runtime, not repository)
 
@@ -127,9 +156,8 @@ the notify.sh fallback). Tests: `notifications-email` check and
 
 ## Next exact action
 
-Merge #103 after CI passes; the operator runs `sudo nixos-rebuild switch
---flake .#prague` once (it carries #102 and #103; the broken reconciler cannot
-pull #102 by itself). Then: runner-health boot ordering, and the control-plane roadmap (operator
+Merge #104 after CI passes. Then: token-rotate ExecStart (finding 2), with
+the operator replacing the expired token (finding 1); then findings 3–5, and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).
 

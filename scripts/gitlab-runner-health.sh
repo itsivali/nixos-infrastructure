@@ -43,6 +43,44 @@
 set -Eeuo pipefail
 
 ################################################################################
+## GitLab remote parsing
+################################################################################
+#
+# gitlab_remote_parse <remote>
+# Prints "<host> <project path>" for an https://, scp-style SSH
+# (git@host:owner/repo.git) or ssh:// remote; returns 1 for anything else.
+# The GitOps remote is SSH, so both GitLab checks below need the host and
+# project from it (issue #104).
+################################################################################
+
+gitlab_remote_parse() {
+    local remote="$1" host path
+
+    if [[ "$remote" =~ ^https://([^/]+)/(.+)$ ]]; then
+        host="${BASH_REMATCH[1]}"
+        path="${BASH_REMATCH[2]}"
+    elif [[ "$remote" =~ ^ssh://([^@/]+@)?([^:/]+)(:[0-9]+)?/(.+)$ ]]; then
+        host="${BASH_REMATCH[2]}"
+        path="${BASH_REMATCH[4]}"
+    elif [[ "$remote" =~ ^[^@/]+@([^:/]+):(.+)$ ]]; then
+        host="${BASH_REMATCH[1]}"
+        path="${BASH_REMATCH[2]}"
+    else
+        return 1
+    fi
+
+    path="${path%.git}"
+    path="${path%/}"
+    [[ -n "$host" && -n "$path" ]] || return 1
+    printf '%s %s\n' "$host" "$path"
+}
+
+# Sourced by tests/gitlab-runner-health.sh: define the helpers, run nothing.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+    return 0
+fi
+
+################################################################################
 ## Configuration
 ################################################################################
 
@@ -161,10 +199,13 @@ check_command() {
 ## GitLab URL
 ################################################################################
 
-SERVER="$(
-    printf '%s\n' "$GITOPS_REPO" |
-        sed 's#^\(https://[^/]*\)/.*#\1#'
-)"
+GITLAB_HOST=""
+GITLAB_PROJECT_PATH=""
+if read -r GITLAB_HOST GITLAB_PROJECT_PATH < <(gitlab_remote_parse "$GITOPS_REPO"); then
+    SERVER="https://${GITLAB_HOST}"
+else
+    SERVER=""
+fi
 
 ################################################################################
 ## Header
@@ -273,16 +314,14 @@ fi
 
 section "GitOps Repository"
 
-if [[ -n "${GITLAB_TOKEN:-}" ]] && [[ "$GITOPS_REPO" =~ ^https://([^/]+)/(.+)$ ]]
+if [[ -n "${GITLAB_TOKEN:-}" ]] && [[ -n "$GITLAB_HOST" ]]
 then
 
     # Private repository: verify reachability through the GitLab API, which
-    # accepts the same PRIVATE-TOKEN the CI pipeline uses.
-    GITLAB_HOST="${BASH_REMATCH[1]}"
-    GITLAB_PROJECT="$(
-        printf '%s\n' "${BASH_REMATCH[2]}" |
-            sed 's#/#%2F#g'
-    )"
+    # accepts the same PRIVATE-TOKEN the CI pipeline uses. This also covers
+    # the SSH remote: this service runs as root without the deploy key, so
+    # `git ls-remote` over SSH cannot succeed here.
+    GITLAB_PROJECT="${GITLAB_PROJECT_PATH//\//%2F}"
 
     if curl \
         --silent \
@@ -428,6 +467,14 @@ case "$STATE" in
 
         ;;
 
+    initializing | starting)
+
+        # Still booting (or catching up after resume). Not a runner fault,
+        # and restarting the runner (reconcile) would not help.
+        warn "System state: $STATE"
+
+        ;;
+
     *)
 
         fail "System state: $STATE"
@@ -457,7 +504,7 @@ log "Failures           : ${FAIL}"
 ## Write JSON state
 ################################################################################
 
-STATE_FILE="/var/lib/gitlab-runner-health/health-state.json"
+STATE_FILE="${RUNNER_HEALTH_STATE_FILE:-/var/lib/gitlab-runner-health/health-state.json}"
 mkdir -p "$(dirname "$STATE_FILE")"
 
 cat > "$STATE_FILE" <<EOF

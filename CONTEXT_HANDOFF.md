@@ -18,26 +18,28 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #107)
+## In progress — this branch (issue #108)
 
-`bugfix/gitops-put-procps-on-the-reconciler-path-the-healt` (the issue title
-is the original proposal; the fix went the other way).
+`bugfix/gitlab-runner-reconcile-put-msmtp-on-the-unit-path` (the issue title
+is the original proposal; the fix is in notify.sh, the single owner).
 
-- Finding 7 was mis-framed. `pgrep` drives `skip_if_rebuilding` in
-  `scripts/deployment-health.sh`, which exits 0 ("healthy") while a
-  `nixos-rebuild` runs or systemd is activating. The observers
-  (deployment-health.service, rollback-on-failure; STRICT_HEALTH=false) have
-  procps and rightly skip. The reconciler's post-deploy gate (strict) lacked
-  procps, so it never skipped: correct, but only by accident. Adding procps
-  there would let a concurrent manual rebuild pass an unchecked deploy.
-- Fix: the skip applies only when STRICT_HEALTH is not true; procps is NOT
-  added to the reconciler. A source guard lets the helpers be tested.
-- Test: `tests/deployment-health-rebuild.sh` (check
-  `deployment-health-rebuild`, 6 cases); RED on main (the gate skipped),
-  GREEN here.
+- Finding 5 was wider than one unit: `gitlab-runner-reconcile`, `ci-deploy`,
+  `deployment-health` and `resend-key-rotate` all call `notify.sh` under
+  unit PATHs without msmtp, so their email alerts were skipped with
+  "sendmail not available". Only the reconciler could send.
+- Fix: `notify.sh` falls back to `/run/current-system/sw/bin/sendmail`
+  (present only when Resend is configured, so "not configured -> skip" is
+  unchanged). All callers run as root or ivali (wheel), which can read
+  `/run/secrets/resend_api_key` (root:wheel 0440).
+- Test: two cases in `tests/notify-recipient.sh` (check `notify-recipient`);
+  RED on main ("sendmail not available"), GREEN here. Runtime: one test
+  alert sent under gitlab-runner-reconcile's unit PATH (no sendmail on it);
+  Resend answered 250 to itsivali@outlook.com.
 
 ## Merged, awaiting verification
 
+- #107 (!119) the rebuild skip in deployment-health.sh is observer-only;
+  the strict GitOps gate always checks. Merged 2026-12-23.
 - #106 (!118) token rotation runs (ExecStart) and retries a stranded push.
   Merged 2026-12-23. Fails daily until the expired token is replaced.
 - #105 (!117) diffutils on the reconciler path. Merged 2026-12-23. The
@@ -67,15 +69,15 @@ is the original proposal; the fix went the other way).
    reconciler's msmtp fails with "cannot locate host" (07:37, 08:54).
 4. **Slow boot:** userspace took 11 min 7 s on 2026-12-23
    (`nixos-exporter-cache` 4 min 17 s in `systemd-analyze blame`).
-5. `gitlab-runner-reconcile`: "notify.sh: sendmail not available" — msmtp
-   is missing from its unit path.
+5. Fixed in #108 (this branch): notify.sh callers without msmtp on their
+   unit PATH (four units) skipped email.
 6. **Every GitOps deploy is staged with `boot`:** `gitops_activation_mode`
    calls `diff`, but diffutils is not in the gitops-reconciler unit path, so
    `! diff` is always true ("display stack changed" on 4/4 deploys since
    #92, including 12:03 today, where new == running). The
    `gitops-activation-mode` check adds diffutils itself, which hides it.
    Fixed in #105 (!117).
-7. Reframed and fixed in #107 (this branch): the rebuild skip is now
+7. Reframed and fixed in #107 (!119): the rebuild skip is now
    observer-only, so the gate does not depend on pgrep being absent.
 
 ## Deployment state on prague (runtime, not repository)
@@ -162,8 +164,8 @@ is the original proposal; the fix went the other way).
 
 ## Next exact action
 
-Merge #107 after CI passes. The operator replaces the expired token (finding
-1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then findings 3–5, and the control-plane roadmap (operator
+Merge #108 after CI passes. The operator replaces the expired token (finding
+1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then findings 3–4, and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).
 

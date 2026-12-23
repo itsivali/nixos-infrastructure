@@ -37,6 +37,10 @@ secret via:
   - IVALI_API_HMAC_TOKEN environment variable
   - SOPS secret at /run/secrets/api_hmac_secret
 
+Routes: /api/v1 is the versioned contract (docs/api/openapi.yaml): JSON
+envelopes, X-Request-ID on every response, internal errors without detail.
+The unversioned /api/* routes remain until v1 has mutating endpoints.
+
 Use --insecure to disable authentication (development only).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repoDir, err := apiRepoDir(a.RootDir, os.Getenv("REPO_DIR"))

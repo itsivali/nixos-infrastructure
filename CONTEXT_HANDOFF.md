@@ -18,38 +18,55 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #112)
+## In progress — this branch (issue #113): control-plane API v1, MR 1
 
-`bugfix/observability-nixos-exporter-stops-answering-socat`
+`feature/api-v1-contract-versioned-read-routes-envelope-req`
 
-- Finding 8: nixos-exporter (127.0.0.1:9101) accepted connections and never
-  answered. Every scrape forked socat and ran nix-env twice, git twice and
-  jq four times under CPUQuota=0.25% and MemoryMax=16M; scrapes piled up
-  (105 tasks, swapping). It also fabricated values: ProtectHome hid the
-  checkout (git metrics always 0) and the health marker lived in a private
-  /tmp (health status always 0).
-- Fix: `nixos-exporter-collect.timer` (30 s, root, read-only checkout, no
-  network) runs `scripts/nixos-exporter-collect.sh` into
-  `/var/lib/nixos-exporter/metrics.prom`; socat (`max-children=8`,
-  DynamicUser, ≤32M, ≤5% CPU) serves it via `scripts/nixos-exporter-serve.sh`
-  (reads the request first; 503 before the first collection). Unreadable
-  sources are omitted, never 0. Generations come from the profile links (no
-  nix-env). The cache fragment is filtered to well-formed lines (the
-  deployed pre-#111 cache still has a valueless line). New
-  `nixos_exporter_collected_timestamp_seconds`; `nixos_generation_total`
-  renamed `nixos_generations` (promtool: gauges must not end in _total or
-  _count; nothing consumed it).
-- Tests: `tests/nixos-exporter-collect.sh` (check `nixos-exporter`, 24
-  cases, promtool-validated; RED before the scripts existed, and the
-  malformed-cache cases RED before the filter; GREEN, stable over 3 runs)
-  plus eval assertions (main fails: no max-children). Live with the built
-  scripts: collection 0.12 s / 6 MB; 20 concurrent scrapes all 200 in
-  ~25 ms; socat logged 0 errors after the request-read fix (it logged a
-  reset per request before).
-- Not yet observed: the deployed units and a Prometheus scrape of them.
+Plan (operator-approved 2026-12-23; decisions: keep legacy /api/* until
+MR 2, then remove; GUI embedded with go:embed later):
+
+| MR | Scope |
+|---|---|
+| 1 (this) | v1 contract: read routes under /api/v1, envelope, X-Request-ID, no error leaks, JSON 404/405, docs/api/openapi.yaml checked against the route table |
+| 1b | Fix finding 9 (health false negatives) before anything displays health |
+| 2 | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
+| 3 | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
+| 4 | Operator identity + roles, enforced server-side |
+| 5+ | Enable the service on prague behind Tailscale; embedded GUI |
+
+MR 1 contents:
+- `internal/api/v1.go`: `v1Routes` (single table for mux, 404/405 and the
+  OpenAPI test), Go 1.22 method patterns, envelope
+  `{"data","meta":{"request_id"}}` / `{"error":{"code","message","request_id"}}`,
+  request-ID middleware (client ID echoed if `^[A-Za-z0-9._-]{8,64}$`, else
+  generated; in logs and auth-failure audit), internal errors logged and
+  answered as "internal error", audit `limit` 1–500 / `action` validated.
+- `Server.Handler()` extracted from `Start()` (testable routing).
+- Middleware errors use the v1 envelope on /api/v1 (`fail`); legacy format
+  unchanged elsewhere. CORS now allows X-Request-Nonce (signature v2 from a
+  browser was blocked) and X-Request-ID.
+- `docs/api/openapi.yaml`; web-ui Tailscale health check → /api/v1/health.
+- Tests: `internal/api/v1_test.go` (11 tests; RED behaviourally after the
+  Handler() refactor, GREEN; the 55 legacy tests unchanged and passing).
+  Live: the branch's `ivali api` on 127.0.0.1:18080 served all 7 routes
+  with real prague data; 401/405(+Allow)/404 envelopes verified.
+
+## New finding 9 (2026-12-23): operations health reports false negatives
+
+`internal/operations/health.go`, seen through GET /api/v1/health:
+- network: curls https://1.1.1.1 and requires 200; it answers 301 → always
+  "no internet".
+- tailscale: greps `tailscale status` text for "vpn"/"Connected", which the
+  current output never contains → always "disconnected" (JSON BackendState
+  is "Running").
+- operations-web-ui, grafana-server: a hard-coded unit list; units not
+  configured on prague are reported "inactive" instead of omitted.
+Fix in MR 1b, before any GUI shows health.
 
 ## Merged, awaiting verification
 
+- #112 (!125) nixos-exporter collects on a timer and serves the file;
+  unreadable sources omitted. Merged 2026-12-23.
 - #111 (!124) exporter cache asks the Nix daemon, no boot catch-up, valid
   exposition. Merged 2026-12-23; a boot with it not yet observed.
 - #110 (!123, replacing !122 after a rebase) rainbow Starship prompt.
@@ -100,7 +117,7 @@ goes in sequential MRs through `ivali flow`.
    Fixed in #105 (!117).
 7. Reframed and fixed in #107 (!119): the rebuild skip is now
    observer-only, so the gate does not depend on pgrep being absent.
-8. Fixed in #112 (this branch). **nixos-exporter did not answer** (port 9101 accepts, never replies;
+8. Fixed in #112 (!125). **nixos-exporter did not answer** (port 9101 accepts, never replies;
    6 connections queued): it sits at MemoryMax=16M, swapping, with 105
    tasks — every scrape forks socat and runs nix-env and git status. Not
    fixed before #112.
@@ -189,7 +206,7 @@ goes in sequential MRs through `ivali flow`.
 
 ## Next exact action
 
-Merge #112 after CI passes. The operator replaces the expired token (finding
+Merge #113 after CI passes, then MR 1b (finding 9). The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

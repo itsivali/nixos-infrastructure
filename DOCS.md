@@ -2903,7 +2903,7 @@ itself once the key exists. Until then sendmail is not installed and
 notify.sh skips email.
 - The sender (fleet.notifications.resend.from) must be accepted by the
 Resend account: onboarding@resend.dev only delivers to the account's own
-address (itsivali@gmail.com); any other sender needs a verified domain.
+address (itsivali@outlook.com); any other sender needs a verified domain.
 Replaces the Outlook/Office365 OAuth2 relay (oauth2ms), which was never
 configured on prague.
 #############################################################################

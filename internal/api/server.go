@@ -171,6 +171,23 @@ func (s *Server) Start() error {
 		log.Printf("WARNING: Starting API server without authentication (insecure mode)")
 	}
 
+	handler := s.Handler()
+
+	srv := &http.Server{
+		Addr:         s.addr,
+		Handler:      handler,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  120 * time.Second,
+	}
+
+	log.Printf("Operations API listening on %s", s.addr)
+	return srv.ListenAndServe()
+}
+
+// Handler returns the API's HTTP handler: routes and middleware. Start
+// serves it; tests drive it directly.
+func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	// Health endpoints (no auth required)
@@ -188,19 +205,11 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/services/", s.requireAuth(s.handleServiceAction))
 	mux.HandleFunc("/api/audit", s.requireAuth(s.handleAudit))
 
-	// Middleware chain: rate limit -> CORS -> logging
-	handler := s.rateLimitMiddleware(s.corsMiddleware(s.loggingMiddleware(mux)))
+	// Versioned API (v1.go).
+	s.registerV1(mux)
 
-	srv := &http.Server{
-		Addr:         s.addr,
-		Handler:      handler,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 60 * time.Second,
-		IdleTimeout:  120 * time.Second,
-	}
-
-	log.Printf("Operations API listening on %s", s.addr)
-	return srv.ListenAndServe()
+	// Middleware chain: request ID -> rate limit -> CORS -> logging
+	return s.requestIDMiddleware(s.rateLimitMiddleware(s.corsMiddleware(s.loggingMiddleware(mux))))
 }
 
 // requireAuth wraps a handler with authentication. Mutating (non-GET)
@@ -216,13 +225,13 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		auth := r.Header.Get("Authorization")
 		if auth == "" {
 			s.auditAuthFailure(r, "missing authorization header")
-			s.writeError(w, http.StatusUnauthorized, "authorization required")
+			s.fail(w, r, http.StatusUnauthorized, "unauthorized", "authorization required")
 			return
 		}
 
 		if !strings.HasPrefix(auth, "Bearer ") {
 			s.auditAuthFailure(r, "invalid authorization format")
-			s.writeError(w, http.StatusUnauthorized, "invalid authorization format")
+			s.fail(w, r, http.StatusUnauthorized, "unauthorized", "invalid authorization format")
 			return
 		}
 
@@ -235,7 +244,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 		if !primaryMatch && !secondaryMatch {
 			s.auditAuthFailure(r, "invalid token")
-			s.writeError(w, http.StatusUnauthorized, "invalid token")
+			s.fail(w, r, http.StatusUnauthorized, "unauthorized", "invalid token")
 			return
 		}
 
@@ -246,7 +255,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		if r.Method != http.MethodGet {
 			if err := s.verifyRequestSignature(r); err != nil {
 				s.auditAuthFailure(r, fmt.Sprintf("invalid request signature: %v", err))
-				s.writeError(w, http.StatusUnauthorized, "invalid request signature")
+				s.fail(w, r, http.StatusUnauthorized, "unauthorized", "invalid request signature")
 				return
 			}
 		}
@@ -358,7 +367,7 @@ func (s *Server) auditAuthFailure(r *http.Request, reason string) {
 			Target:    r.URL.Path,
 			Source:    "api",
 			Result:    "failed",
-			Error:     fmt.Sprintf("%s from %s", reason, r.RemoteAddr),
+			Error:     fmt.Sprintf("%s from %s (request %s)", reason, r.RemoteAddr, requestID(r)),
 		})
 	}
 }
@@ -408,7 +417,7 @@ func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
 		start := time.Now()
 		next.ServeHTTP(w, r)
 		duration := time.Since(start)
-		log.Printf("%s %s %s", r.Method, r.URL.Path, duration)
+		log.Printf("%s %s %s request=%s", r.Method, r.URL.Path, duration, requestID(r))
 	})
 }
 
@@ -429,7 +438,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 		if allowed {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-Timestamp, X-Request-Signature")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID, X-Request-Timestamp, X-Request-Nonce, X-Request-Signature")
 			w.Header().Set("Access-Control-Max-Age", "86400")
 		}
 
@@ -444,8 +453,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 		}
 
 		if !allowed && origin != "" {
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "origin not allowed"})
+			s.fail(w, r, http.StatusForbidden, "forbidden", "origin not allowed")
 			return
 		}
 
@@ -457,7 +465,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Skip rate limiting for health endpoint
-		if r.URL.Path == "/api/health" {
+		if r.URL.Path == "/api/health" || r.URL.Path == v1Prefix+"/health" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -470,7 +478,7 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 
 		if !s.rateLimiter.allow(clientIP) {
 			w.Header().Set("Retry-After", "1")
-			s.writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+			s.fail(w, r, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded")
 			return
 		}
 

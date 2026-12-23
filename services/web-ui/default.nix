@@ -218,7 +218,7 @@
             path = "/";
             target = "http://127.0.0.1:${toString cfg.port}";
             port = 443;
-            healthCheck = "/api/health";
+            healthCheck = "/api/v1/health";
             after = [ "operations-web-ui.service" ];
           };
         };

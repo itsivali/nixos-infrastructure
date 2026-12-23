@@ -448,6 +448,16 @@
           else
             throw "timer-services-runnable: timer target(s) with no ExecStart or script: ${builtins.concatStringsSep ", " broken}";
 
+        # The rebuild skip in deployment-health.sh is for observers only; the
+        # strict GitOps post-deploy gate always checks (issue #107).
+        deployment-health-rebuild =
+          pkgs.runCommand "deployment-health-rebuild"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep ]; }
+            ''
+              bash ${./tests/deployment-health-rebuild.sh} ${./scripts/deployment-health.sh}
+              touch $out
+            '';
+
         # Token rotation publish path (issue #106): a rotation whose push
         # failed is pushed first on the next run, never stranded.
         gitlab-token-rotate =

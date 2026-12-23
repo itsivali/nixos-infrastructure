@@ -78,8 +78,10 @@ Rotates the dedicated host GitLab personal access token before it expires,
 so the GitLab runner and GitOps automation never depend on an expired
 token. Rotates when <= fleet.gitlabTokenRotate.dropDaysBefore days remain,
 sets a new expiry of newTtlDays, re-encrypts secrets/gitlab.yaml in a
-dedicated worktree, pushes the new token to the GitOps branch, then
-triggers the GitOps reconciler to re-materialise the secret.
+dedicated worktree and pushes the new token to the GitOps branch; the
+GitOps reconciler re-materialises the secret on its next run. GitLab
+revokes the old token at rotation, so a rotation whose push failed is
+pushed first on the next run (issue #106).
 Ownership
 ---------
 fleet.gitlabTokenRotate.*, systemd gitlab-token-rotate.{service,timer}

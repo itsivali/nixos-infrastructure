@@ -429,6 +429,35 @@
               touch $out
             '';
 
+        # Every enabled timer must start a service that runs something. The
+        # gitlab-token-rotate service had no ExecStart, so systemd refused it
+        # ("Service has no ExecStart= … Refusing"), rotation never ran and the
+        # host token expired (issue #106). Evaluation-only.
+        timer-services-runnable =
+          let
+            cfg = nixosConfigurations.prague.config;
+            serviceOf = n: t: lib.removeSuffix ".service" (t.timerConfig.Unit or "${n}.service");
+            runsNothing = n:
+              let s = cfg.systemd.services.${n}; in
+              (s.script or "") == "" && (s.serviceConfig.ExecStart or null) == null;
+            broken = lib.filter (n: cfg.systemd.services ? ${n} && runsNothing n)
+              (lib.mapAttrsToList serviceOf (lib.filterAttrs (_: t: t.enable) cfg.systemd.timers));
+          in
+          if broken == [ ] then
+            pkgs.runCommand "timer-services-runnable" { } "touch $out"
+          else
+            throw "timer-services-runnable: timer target(s) with no ExecStart or script: ${builtins.concatStringsSep ", " broken}";
+
+        # Token rotation publish path (issue #106): a rotation whose push
+        # failed is pushed first on the next run, never stranded.
+        gitlab-token-rotate =
+          pkgs.runCommand "gitlab-token-rotate"
+            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.git pkgs.gnugrep pkgs.jq ]; }
+            ''
+              bash ${./tests/gitlab-token-rotate.sh} ${./scripts/gitlab-token-rotate.sh}
+              touch $out
+            '';
+
         # Runner health against an SSH GitOps remote (issue #104): it used to
         # curl the SSH string and fail every run, triggering reconcile.
         gitlab-runner-health =

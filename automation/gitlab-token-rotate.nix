@@ -8,8 +8,10 @@
 # so the GitLab runner and GitOps automation never depend on an expired
 # token. Rotates when <= fleet.gitlabTokenRotate.dropDaysBefore days remain,
 # sets a new expiry of newTtlDays, re-encrypts secrets/gitlab.yaml in a
-# dedicated worktree, pushes the new token to the GitOps branch, then
-# triggers the GitOps reconciler to re-materialise the secret.
+# dedicated worktree and pushes the new token to the GitOps branch; the
+# GitOps reconciler re-materialises the secret on its next run. GitLab
+# revokes the old token at rotation, so a rotation whose push failed is
+# pushed first on the next run (issue #106).
 #
 # Ownership
 # ---------
@@ -114,7 +116,6 @@ in
         gawk
         findutils
         openssh
-        sudo
         systemd
         util-linux
         inetutils
@@ -123,6 +124,9 @@ in
 
       serviceConfig = {
         Type = "oneshot";
+        # Without this the unit had nothing to run: systemd refused it, the
+        # token was never rotated and expired (issue #106).
+        ExecStart = "${pkgs.bash}/bin/bash ${rotateScript}";
         User = "ivali";
 
         # Dedicated worktree — never the operator's checkout, and never the

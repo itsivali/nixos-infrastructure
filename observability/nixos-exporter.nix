@@ -26,21 +26,14 @@
 let
   cfg = config.ivali.observability.exporters;
 
-  # Cache update runs every 15 minutes (heavy operations)
-  cacheUpdateScript = pkgs.writeShellScript "nixos-exporter-cache" ''
-        CACHE_FILE="/var/cache/nixos-exporter/metrics"
-        mkdir -p "$(dirname "$CACHE_FILE")"
-
-        cat > "$CACHE_FILE" << CACHEEOF
-    # HELP nixos_store_size_bytes Size of /nix/store in bytes (updated hourly)
-    # TYPE nixos_store_size_bytes gauge
-    nixos_store_size_bytes $(du -sb /nix/store 2>/dev/null | cut -f1 || echo 0)
-
-    # HELP nixos_flake_inputs Number of flake inputs
-    # TYPE nixos_flake_inputs gauge
-    nixos_flake_inputs $(nix flake metadata --json 2>/dev/null | ${pkgs.jq}/bin/jq '.locks.nodes | length' 2>/dev/null || echo 0)
-    CACHEEOF
-  '';
+  # Slow-changing metrics, refreshed hourly (scripts/nixos-exporter-cache.sh).
+  # It used to `du` the whole store under CPUQuota=10% (4–10 min per run) and
+  # its Persistent timer held boot until 11 min (issue #111).
+  cacheUpdateScript = pkgs.writeShellApplication {
+    name = "nixos-exporter-cache";
+    runtimeInputs = [ config.nix.package pkgs.jq pkgs.coreutils ];
+    text = builtins.readFile ../scripts/nixos-exporter-cache.sh;
+  };
 
   # Main exporter runs every 5 minutes (lightweight operations only)
   nixosExporterScript = pkgs.writeShellScript "nixos-exporter" ''
@@ -156,9 +149,12 @@ in
     systemd.services.nixos-exporter-cache = {
       description = "NixOS Prometheus Exporter Cache Update";
       after = [ "network.target" ];
+      # The lock this system was built from (a store copy, not the GitOps
+      # checkout, which belongs to the reconciler).
+      environment.NIXOS_FLAKE_LOCK = "${../flake.lock}";
       serviceConfig = {
         Type = "oneshot";
-        ExecStart = cacheUpdateScript;
+        ExecStart = "${cacheUpdateScript}/bin/nixos-exporter-cache";
         CacheDirectory = "nixos-exporter";
         CPUQuota = "10%";
         CPUWeight = 30;
@@ -166,12 +162,15 @@ in
     };
 
     systemd.timers.nixos-exporter-cache = {
-      description = "Update NixOS exporter cache every 15 minutes";
+      description = "Update the NixOS exporter cache hourly";
       wantedBy = [ "timers.target" ];
+      # No boot catch-up (Persistent): a cache refresh need not run in the
+      # boot transaction. First run 10 min after boot, then hourly.
       timerConfig = {
-        OnCalendar = "*:0/15";
-        Persistent = true;
-        RandomizedDelaySec = "60";
+        OnBootSec = "10min";
+        OnCalendar = "hourly";
+        Persistent = false;
+        RandomizedDelaySec = "5min";
       };
     };
 

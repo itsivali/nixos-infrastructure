@@ -121,7 +121,7 @@ let
         { expr = "rate(node_network_receive_bytes_total{device!~\"lo|tailscale.*\"}[5m]) * 8"; legendFormat = "{{ device }} RX"; }
         { expr = "rate(node_network_transmit_bytes_total{device!~\"lo|tailscale.*\"}[5m]) * 8"; legendFormat = "{{ device }} TX"; }
       ] "bps")
-      (statPanel "Nix Store Size" "nixos_store_size_bytes" "decbytes")
+      (statPanel "Nix Store Size (NAR total)" "nixos_store_size_bytes" "decbytes")
     ];
   };
 

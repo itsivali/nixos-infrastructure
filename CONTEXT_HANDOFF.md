@@ -18,10 +18,29 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #115): runner alerts
+## In progress — this branch (issue #116): alert email banner
 
-`bugfix/gitlab-runner-alerts-name-the-real-cause-mail-on-s` (stacked on
-#114, !127).
+`feature/notify-html-alert-email-with-a-prague-banner-and-a` (stacked on
+#115 !128 and #114 !127; operator request 2026-12-23).
+
+- `scripts/notify.sh` sends multipart/alternative: the unchanged plain text
+  plus an HTML banner (severity stripe/pill from the first line, host
+  wordmark, readable local time, the message, a fastfetch panel with the
+  NixOS logo). fastfetch: `--config none` (the operator's config uses "→"
+  separators), 8 s timeout, uname/uptime fallback. Self-contained (inlined
+  by shared/notify.nix).
+- Fixed on the way: `html_escape` with bash 5.2 patsub_replacement (a bare
+  & in the replacement is the match, so "&lt;" became "<lt;"); TZ without
+  TZDIR gave UTC labelled "Africa" — notify.sh now defaults TZDIR to
+  /etc/zoneinfo.
+- Tests: `tests/notify-banner.sh` (21 cases; Python's email parser checks
+  the MIME layout; RED 15/20 before, GREEN), check `notify-banner`;
+  `notify-recipient` still 6/6. Rendered with headless Chrome (critical,
+  recovered, warning variants) and one real test mail sent to
+  itsivali@outlook.com ("Test from #116", Resend 250). Outlook desktop
+  rendering not verified by me.
+
+## Runner alerts (issue #115, !128, CI green, not merged)
 
 - The "repository offline" alerts: GitLab was reachable; the API answered
   401 because the host token in secrets/gitlab.yaml is expired. Health said
@@ -248,7 +267,7 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge !127 (#114) and #115 after CI passes; then the email banner, then finding 10. The operator replaces the expired token (finding
+Merge !127 (#114), !128 (#115) and #116 in that order after CI; then finding 10. The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

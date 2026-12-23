@@ -584,6 +584,16 @@
               touch $out
             '';
 
+        # HTML alert email: prague banner and fastfetch panel (#116).
+        notify-banner =
+          pkgs.runCommand "notify-banner"
+            { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep gnused python3 ]; }
+            ''
+              export ZONEINFO=${pkgs.tzdata}/share/zoneinfo
+              bash ${./tests/notify-banner.sh} ${./scripts/notify.sh}
+              touch $out
+            '';
+
         # GitLab API status → named cause; token never on curl's argv (#115).
         gitlab-api =
           pkgs.runCommand "gitlab-api"

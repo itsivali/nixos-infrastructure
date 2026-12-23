@@ -111,6 +111,7 @@ in
         gawk
         systemd
         findutils
+        diffutils # gitops_activation_mode compares wayland sessions (#105)
         util-linux # flock (deploy lock)
         inetutils # hostname (notify.sh)
         msmtp # sendmail (notify.sh email)

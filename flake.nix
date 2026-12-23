@@ -535,13 +535,19 @@
         # A deploy that changes the display manager or wayland sessions is
         # staged with `nixos-rebuild boot` instead of switched under a live
         # graphical session (scripts/gitops-reconcile.sh).
+        # The test runs under the gitops-reconciler unit's own PATH, not a
+        # hand-picked one: the unit lacked diffutils, so `! diff` was always
+        # true and every deploy was staged for boot, while this check (which
+        # supplied diffutils itself) passed (issue #105).
         gitops-activation-mode =
-          pkgs.runCommand "gitops-activation-mode"
-            { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.diffutils pkgs.jq ]; }
-            ''
-              bash ${./tests/gitops-activation-mode.sh} ${./scripts}/gitops-reconcile.sh
-              touch $out
-            '';
+          let
+            unitPath = nixosConfigurations.prague.config.systemd.services.gitops-reconciler.environment.PATH;
+          in
+          pkgs.runCommand "gitops-activation-mode" { } ''
+            export PATH=${unitPath}
+            bash ${./tests/gitops-activation-mode.sh} ${./scripts}/gitops-reconcile.sh
+            touch $out
+          '';
 
         # Regression guard for device firmware (boot/kernel.nix). prague's
         # Realtek WiFi (rtw88/rtl8821c) and Bluetooth firmware come from

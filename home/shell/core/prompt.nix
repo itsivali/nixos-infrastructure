@@ -4,54 +4,69 @@
 #
 # Purpose
 # -------
-# Two-line Starship prompt for the NixOS infrastructure.
+# Two-line "rainbow" Starship prompt: filled capsules with rounded caps.
 #
-# Line 1: identity → OS → host → directory → git → fill → time
-# Line 2: shell → nix → lang → resources → status → prompt char
+# Line 1: ╭─ identity · directory · git branch · git state · git status
+#         ───────────── fill ───────────── exit status · duration · time
+# Line 2: ╰─ nix shell · toolchains ❯                memory · disk · battery
 #
 # Design language
 # ---------------
-# • Nerd Font icons (FiraCode/JetBrainsMono)
-# • Catppuccin Mocha palette — matches terminal theme
-# • ─ fills dead space on line 1; │ groups resources on line 2
-# • Color encodes meaning: green = healthy, red = error, dim = metadata
+# • Colours come from theme/mokka only (Starship palette "mokka"); the
+#   shell-prompt check rejects hex literals here.
+# • Capsule colour carries meaning: green = branch, yellow = dirty tree
+#   (only shown when dirty), peach = rebase/merge in progress, red = root.
+# • Git status is detailed and counted, p10k-style: ⇡ahead ⇣behind
+#   !modified +staged ?untracked ✘deleted »renamed ≡stashed =conflicted.
+# • Exit status: ✔, or ✘ with the meaning (USAGE, NOTFOUND), signal (INT,
+#   KILL) or code. Shape and text, not only colour, mark failure.
+# • Nerd Font glyphs are written as codepoints (glyph table below):
+#   private-use characters are silently dropped by editors and tooling.
+#
+# Tests: tests/shell-prompt.sh (check shell-prompt) renders the installed
+# starship.toml in scratch git repositories.
 #
 ##############################################################################
 
-{ pkgs, lib, ... }:
+{ lib, ... }:
 
 let
-  # ── Catppuccin Mocha palette ─────────────────────────────────────────
-  c = {
-    rosewater = "#F5E0DC";
-    flamingo = "#F2CDCD";
-    pink = "#F5C2E7";
-    mauve = "#CBA6F7";
-    red = "#F38BA8";
-    maroon = "#EBA0AC";
-    peach = "#FAB387";
-    yellow = "#F9E1AF";
-    green = "#A6E3A1";
-    teal = "#94E2D5";
-    sky = "#89DCEB";
-    sapphire = "#74C7EC";
-    blue = "#89B4FA";
-    lavender = "#B4BEFE";
-    text = "#CDD6F4";
-    subtext1 = "#BAC2DE";
-    subtext0 = "#A6ADC8";
-    overlay2 = "#9399B2";
-    overlay1 = "#7F849C";
-    overlay0 = "#6C7086";
-    surface2 = "#585B70";
-    surface1 = "#45475A";
-    surface0 = "#313244";
-    base = "#1E1E2E";
+  mokka = import ../../../theme/mokka/colors.nix;
+
+  # Nerd Font glyphs by codepoint (MesloLGS Nerd Font Mono in foot).
+  glyph = code: builtins.fromJSON "\"\\u${code}\"";
+  g = {
+    capL = glyph "e0b6";
+    capR = glyph "e0b4";
+    nixos = glyph "f313";
+    user = glyph "f007";
+    ssh = glyph "f489";
+    folder = glyph "f07c";
+    lock = glyph "f023";
+    branch = glyph "e0a0";
+    commit = glyph "f417";
+    tag = glyph "f02b";
+    merge = glyph "f126";
+    snowflake = glyph "f2dc";
+    go = glyph "e627";
+    python = glyph "e606";
+    node = glyph "e718";
+    rust = glyph "e7a8";
+    docker = glyph "f308";
+    chip = glyph "f2db";
+    disk = glyph "f0a0";
+    hourglass = glyph "f252";
+    clock = glyph "f017";
+    bolt = glyph "f0e7";
+    batteryFull = glyph "f240";
+    batteryHalf = glyph "f242";
+    batteryEmpty = glyph "f244";
   };
 
-  # Helper: wrap Starship variable refs so Nix doesn't interpret ${}.
-  # "$var" works in Nix because only "${" triggers interpolation.
-  v = name: "$" + name;
+  # A filled capsule: rounded caps in the capsule colour around `body`.
+  # `fg` is the text colour inside it.
+  capsule = { color, body, fg ? "crust", bold ? false }:
+    "[${g.capL}](fg:${color})[${body}](bg:${color} fg:${fg}${lib.optionalString bold " bold"})[${g.capR}](fg:${color})";
 in
 
 {
@@ -60,275 +75,241 @@ in
     enableZshIntegration = true;
 
     settings = {
-      add_newline = false;
+      add_newline = true;
       scan_timeout = 30;
-      palette = "catppuccin";
 
-      # ── Palette ─────────────────────────────────────────────────────
-      palettes.catppuccin = {
-        "rosewater" = c.rosewater;
-        "flamingo" = c.flamingo;
-        "pink" = c.pink;
-        "mauve" = c.mauve;
-        "red" = c.red;
-        "maroon" = c.maroon;
-        "peach" = c.peach;
-        "yellow" = c.yellow;
-        "green" = c.green;
-        "teal" = c.teal;
-        "sky" = c.sky;
-        "sapphire" = c.sapphire;
-        "blue" = c.blue;
-        "lavender" = c.lavender;
-        "text" = c.text;
-        "subtext1" = c.subtext1;
-        "subtext0" = c.subtext0;
-        "overlay2" = c.overlay2;
-        "overlay1" = c.overlay1;
-        "overlay0" = c.overlay0;
-        "surface2" = c.surface2;
-        "surface1" = c.surface1;
-        "surface0" = c.surface0;
-        "base" = c.base;
-      };
+      palette = "mokka";
+      palettes.mokka = lib.mapAttrs (_: v: "#${v}") mokka.palette;
 
       # ── Layout ──────────────────────────────────────────────────────
       format = lib.concatStrings [
-        "╭─"
-        "$username"
+        "[╭─](fg:surface2)"
         "$os"
+        "$username"
         "$hostname"
         "$directory"
         "$git_branch"
         "$git_commit"
+        "$git_state"
         "$git_status"
         "$git_metrics"
         "$fill"
+        "$status"
         "$cmd_duration"
-        "$battery"
         "$time"
         "$line_break"
-        "╰─"
-        "$shell"
+        "[╰─](fg:surface2)"
         "$nix_shell"
-        "$nodejs"
-        "$python"
         "$golang"
+        "$python"
+        "$nodejs"
         "$rust"
-        "$memory_usage"
-        "$custom.disk"
-        "$status"
+        "$docker_context"
         "$character"
       ];
 
-      right_format = "";
+      # Right side of line 2: resources, kept quiet (surface capsules).
+      right_format = lib.concatStrings [
+        "$memory_usage"
+        "\${custom.disk}"
+        "$battery"
+      ];
 
       # ═══════════════════════════════════════════════════════════════
-      # Modules
+      # Line 1 — identity, directory, git
       # ═══════════════════════════════════════════════════════════════
 
-      # ── Identity ────────────────────────────────────────────────
-      username = {
-        show_always = true;
-        style_user = "bold ${c.mauve}";
-        style_root = "bold ${c.red}";
-        format = "[󰆎 $user]($style) ";
-      };
-
+      # One blue capsule across os → user → host; red when root.
       os = {
         disabled = false;
-        style = "bold ${c.blue}";
-        format = "[󱄅 $os]($style) ";
+        format = "[${g.capL}](fg:blue)[$symbol](bg:blue fg:crust)";
+        symbols.NixOS = "${g.nixos} ";
+      };
+
+      username = {
+        show_always = true;
+        style_user = "bg:blue fg:crust bold";
+        style_root = "bg:red fg:crust bold";
+        format = "[${g.user} $user]($style)";
       };
 
       hostname = {
         ssh_only = false;
-        style = "bold ${c.green}";
-        format = "[󰒋 $hostname]($style) ";
+        ssh_symbol = " ${g.ssh}";
+        format = "[@$hostname$ssh_symbol ](bg:blue fg:crust)[${g.capR}](fg:blue) ";
       };
 
-      # ── Directory ───────────────────────────────────────────────
       directory = {
-        style = "bold ${c.sky}";
         truncation_length = 3;
         truncate_to_repo = true;
-        format = "[󰉋 $path]($style) ";
+        truncation_symbol = "…/";
         home_symbol = "~";
-        repo_root_format = "[󰉋 $repo_root]($style) ";
-        read_only = " 󰌾";
+        read_only = " ${g.lock}";
+        format = capsule { color = "mauve"; body = "${g.folder} $path$read_only "; bold = true; } + " ";
+        repo_root_format = capsule
+          {
+            color = "mauve";
+            body = "${g.folder} $before_root_path$repo_root$path$read_only ";
+            bold = true;
+          } + " ";
       };
 
-      # ── Git ─────────────────────────────────────────────────────
       git_branch = {
-        style = "bold ${c.green}";
-        format = "[ $symbol$branch]($style) ";
-        symbol = "󰊢 ";
+        symbol = "${g.branch} ";
         only_attached = true;
-        always_show_remote = false;
+        # ivali flow branch names run to ~60 characters.
+        truncation_length = 32;
+        truncation_symbol = "…";
+        format = capsule { color = "green"; body = "$symbol$branch(:$remote_branch) "; bold = true; } + " ";
       };
 
+      # Detached HEAD: the commit (and tag) instead of a branch.
       git_commit = {
-        style = "bold ${c.blue}";
-        format = "[\\($hash$tag\\)]($style) ";
-        tag_symbol = " 󰓹 ";
+        only_detached = true;
         tag_disabled = false;
-        only_detached = false;
+        tag_symbol = " ${g.tag} ";
+        format = capsule { color = "teal"; body = "${g.commit} $hash$tag "; bold = true; } + " ";
       };
 
+      # Rebase / merge / cherry-pick / bisect in progress.
       git_state = {
-        style = "bold ${c.yellow}";
-        format = "[ 󰑐 $state( $progress_current/$progress_total)]($style) ";
+        format = "(" + capsule {
+          color = "peach";
+          body = "${g.merge} $state( $progress_current/$progress_total) ";
+          bold = true;
+        } + " )";
       };
 
+      # Counted, detailed status; the capsule exists only when dirty or
+      # out of sync with the upstream.
       git_status = {
-        style = "bold ${c.subtext1}";
-        format = "[\\($all_status$ahead_behind\\)]($style) ";
-        conflicted = "󰋇 ";
-        ahead = "󰄬$count";
-        behind = "󰄮$count";
-        diverged = "󰄬$ahead_count󰄮$behind_count";
-        up_to_date = "󰄵 ";
-        untracked = "󰈛 ";
-        stashed = "󰏗 ";
-        modified = "󰏫 ";
-        staged = "󰆤 ";
-        renamed = "󰁕 ";
-        deleted = "󰆴 ";
+        format = "(" + capsule { color = "yellow"; body = " $all_status$ahead_behind"; bold = true; } + " )";
+        conflicted = "=$count ";
+        stashed = "≡$count ";
+        deleted = "✘$count ";
+        renamed = "»$count ";
+        modified = "!$count ";
+        typechanged = "";
+        staged = "+$count ";
+        untracked = "?$count ";
+        ahead = "⇡$count ";
+        behind = "⇣$count ";
+        diverged = "⇕ ⇡$ahead_count ⇣$behind_count ";
+        up_to_date = "";
       };
 
       git_metrics = {
         disabled = false;
-        format = "[+$added]($added_style)/[-$deleted]($deleted_style) ";
-        added_style = "bold ${c.green}";
-        deleted_style = "bold ${c.red}";
         only_nonzero_diffs = true;
+        added_style = "bold fg:green";
+        deleted_style = "bold fg:red";
+        format = "([+$added ]($added_style))([-$deleted ]($deleted_style))";
       };
 
-      # ── Fill ────────────────────────────────────────────────────
       fill = {
-        style = "dim ${c.surface0}";
         symbol = "─";
+        style = "fg:surface1";
       };
 
-      # ── Shell ───────────────────────────────────────────────────
-      shell = {
-        style = "bold ${c.overlay1}";
+      # ── Right of line 1 ─────────────────────────────────────────
+      status = {
         disabled = false;
-        format = "[ $indicator]($style) ";
-        zsh_indicator = "zsh";
-        fish_indicator = "fish";
-        bash_indicator = "bash";
+        success_symbol = "✔";
+        symbol = "✘";
+        recognize_signal_code = true;
+        style = "bold fg:red";
+        success_style = "bold fg:green";
+        format = " [$symbol( $common_meaning)( $maybe_int)( $signal_name)]($style) ";
+        pipestatus = true;
+        pipestatus_separator = "|";
       };
 
-      # ── Nix ─────────────────────────────────────────────────────
+      cmd_duration = {
+        min_time = 2000;
+        show_milliseconds = false;
+        format = capsule { color = "peach"; body = "${g.hourglass} $duration"; } + " ";
+      };
+
+      time = {
+        disabled = false;
+        time_format = "%H:%M";
+        format = capsule { color = "lavender"; body = "${g.clock} $time"; };
+      };
+
+      # ═══════════════════════════════════════════════════════════════
+      # Line 2 — environment, toolchains, prompt character
+      # ═══════════════════════════════════════════════════════════════
+
       nix_shell = {
-        style = "bold ${c.yellow}";
-        symbol = "󱄅 ";
-        format = "[ $symbol]($style) ";
+        heuristic = true;
         impure_msg = "impure";
         pure_msg = "pure";
-        heuristic = true;
-      };
-
-      # ── Languages (contextual) ──────────────────────────────────
-      nodejs = {
-        style = "bold ${c.green}";
-        format = "[ $version ]($style)";
-        detect_extensions = [ "js" "ts" "jsx" "tsx" "mjs" "cjs" ];
-        detect_files = [ "package.json" ".node-version" "tsconfig.json" ];
-      };
-
-      python = {
-        style = "bold ${c.yellow}";
-        format = "[ $version ]($style)";
-        pyenv_version_name = true;
-        detect_extensions = [ "py" ];
-        detect_files = [ "requirements.txt" "pyproject.toml" "Pipfile" "poetry.lock" ];
+        format = capsule { color = "sapphire"; body = "${g.snowflake} $state( $name)"; } + " ";
       };
 
       golang = {
-        style = "bold ${c.sky}";
-        format = "[ $version]($style)";
         detect_extensions = [ "go" ];
         detect_files = [ "go.mod" "go.sum" ];
+        format = capsule { color = "sky"; body = "${g.go} $version"; } + " ";
+      };
+
+      python = {
+        pyenv_version_name = true;
+        detect_extensions = [ "py" ];
+        detect_files = [ "requirements.txt" "pyproject.toml" "Pipfile" "poetry.lock" ];
+        format = capsule { color = "yellow"; body = "${g.python} $version( \\($virtualenv\\))"; } + " ";
+      };
+
+      nodejs = {
+        detect_extensions = [ "js" "ts" "jsx" "tsx" "mjs" "cjs" ];
+        detect_files = [ "package.json" ".node-version" "tsconfig.json" ];
+        format = capsule { color = "green"; body = "${g.node} $version"; } + " ";
       };
 
       rust = {
-        style = "bold ${c.peach}";
-        format = "[ $version]($style)";
         detect_extensions = [ "rs" ];
         detect_files = [ "Cargo.toml" ];
+        format = capsule { color = "peach"; body = "${g.rust} $version"; } + " ";
       };
 
       docker_context = {
-        style = "bold ${c.sapphire}";
         only_with_files = false;
-        format = "[ 󰡨 $context]($style) ";
+        format = capsule { color = "sapphire"; body = "${g.docker} $context"; } + " ";
       };
 
-      # ── System resources ────────────────────────────────────────
+      character = {
+        success_symbol = "[❯](bold fg:green)";
+        error_symbol = "[❯](bold fg:red)";
+        vimcmd_symbol = "[❮](bold fg:yellow)";
+        format = "$symbol ";
+      };
+
+      # ── Right of line 2: resources ──────────────────────────────
       memory_usage = {
         disabled = false;
         threshold = -1;
-        style = "bold ${c.overlay1}";
-        format = "[󰍛 $ram_pct RAM]($style) ";
+        format = capsule { color = "surface0"; fg = "subtext1"; body = "${g.chip} $ram_pct"; } + " ";
       };
 
       custom.disk = {
         command = "df -h / | awk 'NR==2{print $3\"/\"$2}'";
-        shell = "bash";
-        style = "bold ${c.overlay1}";
-        format = "[󰋊 $output]($style) ";
+        when = true;
+        shell = [ "bash" "--noprofile" "--norc" ];
+        format = capsule { color = "surface0"; fg = "subtext1"; body = "${g.disk} $output"; } + " ";
       };
 
       battery = {
         disabled = false;
-        format = "[$symbol$percentage]($style) ";
-        charging_symbol = "󰂄 ";
-        discharging_symbol = "󰁹 ";
+        charging_symbol = "${g.bolt} ";
+        discharging_symbol = "${g.batteryHalf} ";
+        full_symbol = "${g.batteryFull} ";
+        empty_symbol = "${g.batteryEmpty} ";
+        format = "[$symbol$percentage]($style)";
         display = [
-          { threshold = 20; style = "bold ${c.red}"; }
-          { threshold = 50; style = "bold ${c.yellow}"; }
-          { threshold = 80; style = "bold ${c.green}"; }
-          { threshold = 100; style = "bold ${c.green}"; }
+          { threshold = 20; style = "bold fg:red"; }
+          { threshold = 50; style = "bold fg:yellow"; }
+          { threshold = 100; style = "fg:subtext1"; }
         ];
-      };
-
-      # ── Metadata ────────────────────────────────────────────────
-      cmd_duration = {
-        style = "bold ${c.overlay1}";
-        format = "[󰄬 $duration]($style) ";
-        min_time = 2000;
-        show_milliseconds = false;
-      };
-
-      status = {
-        style = "bold ${c.red}";
-        format = "[ ✗ $status]($style) ";
-        disabled = false;
-        pipestatus = true;
-        pipestatus_separator = "|";
-        success_symbol = "";
-      };
-
-      time = {
-        style = "bold ${c.overlay1}";
-        format = "[󰅐 $time]($style) ";
-        disabled = false;
-        time_format = "%H:%M";
-      };
-
-      sudo = { disabled = true; };
-      localip = { disabled = true; };
-      shlvl = { disabled = true; };
-      container = { disabled = true; };
-
-      # ── Prompt character ────────────────────────────────────────
-      character = {
-        success_symbol = "[❯](bold ${c.green})";
-        error_symbol = "[❯](bold ${c.red})";
-        vicmd_symbol = "[❮](bold ${c.yellow})";
-        format = " $symbol";
       };
     };
   };

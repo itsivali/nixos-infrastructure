@@ -18,32 +18,33 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #109)
+## In progress — this branch (issue #110)
 
-`bugfix/timers-network-jobs-fail-right-after-resume-before`
+`feature/shell-rainbow-starship-prompt-with-detailed-git-st` (operator
+request 2026-12-23: a prettier, more detailed zsh prompt with git icons).
 
-- Finding 3: after resume (07:37, 08:07, 08:54 on 2026-12-23) timers fired
-  2–5 s after wake-up; Wi-Fi reconnected at ~7 s and DNS arrived at ~12 s,
-  so gitops-reconciler and deployment-health failed on name resolution.
-  network-online.target only orders boot.
-- Fix: platform.networking publishes `fleet.network.waitOnline`
-  (`networking/wait-online.nix`, `scripts/wait-online.sh`): it waits up to
-  45 s for `gitlab.com` to resolve, and exits 1 when still offline, so
-  systemd *skips* the run (no failure, no OnFailure). The seven timer
-  services that want network-online.target use it as `ExecCondition`:
-  deployment-health, gitlab-runner-health, gitlab-token-rotate,
-  gitops-reconciler, nm-stale-profiles, resend-key-rotate, security-scan.
-  45 s fits deployment-health's 90 s start timeout.
-- Tests: `tests/wait-online.sh` (check `wait-online`, 6 cases) and the eval
-  check `timer-network-wait` (every enabled timer service that wants
-  network-online.target uses the condition); both RED on main (the latter
-  named all seven), GREEN here; a mutation (condition removed from one unit)
-  turned it RED naming only that unit. Live: the built script returns 0 in
-  0.08 s online and 1 with a reason for an unresolvable probe.
-- Not yet observed: an actual resume with the new units (needs deploy).
+- Operator decision: keep Starship (not p10k; its upstream is maintenance
+  only), restyled as "rainbow, rounded": filled capsules with rounded caps.
+- `home/shell/core/prompt.nix` rewritten. Colours come from
+  `theme/mokka/colors.nix` (Starship palette "mokka"); the old local
+  Catppuccin copy (with a typo'd yellow) and per-style hex are gone.
+  Detailed, counted git status (⇡ ⇣ ! + ? ✘ » ≡ =) in a yellow capsule only
+  when dirty; branch truncated to 32 chars; git_state (rebase/merge) now in
+  the format (it was configured but never shown); exit status ✔ or ✘ with
+  meaning/signal/code; resources on the right of line 2. `custom.disk` now
+  has `when = true` and is referenced as `${custom.disk}` (it never showed).
+- Nerd Font glyphs are defined by codepoint (`builtins.fromJSON`): literal
+  private-use characters were silently dropped when files were written.
+- Test: check `shell-prompt` (eval: palette == theme/mokka, no hex literals;
+  build: `tests/shell-prompt.sh`, 19 cases rendering the installed
+  starship.toml with the real binary). RED on main, GREEN here.
+- Not verified: how it looks in foot (needs a Home Manager switch).
 
 ## Merged, awaiting verification
 
+- #109 (!121) network timer jobs wait for the network after resume
+  (`fleet.network.waitOnline` ExecCondition, skip when offline). Merged
+  2026-12-23; an actual resume with it is not yet observed.
 - #108 (!120) notify.sh falls back to the system sendmail. Merged
   2026-12-23; verified with a live alert (250).
 - #107 (!119) the rebuild skip in deployment-health.sh is observer-only;
@@ -72,7 +73,7 @@ goes in sequential MRs through `ivali flow`.
    uses it ("Service has no ExecStart= … Refusing."), so rotation never
    ran. That is why the token expired. Needs a check that the unit runs the
    script.
-3. Fixed in #109 (this branch). **Suspend/resume race:** prague suspends when idle. `Persistent=true`
+3. Fixed in #109 (!121). **Suspend/resume race:** prague suspends when idle. `Persistent=true`
    timers fire on resume before Wi-Fi reconnects (~7–12 s), so the
    reconciler's msmtp fails with "cannot locate host" (07:37, 08:54).
 4. **Slow boot:** userspace took 11 min 7 s on 2026-12-23
@@ -172,7 +173,7 @@ goes in sequential MRs through `ivali flow`.
 
 ## Next exact action
 
-Merge #109 after CI passes. The operator replaces the expired token (finding
+Merge #110 after CI passes. The operator replaces the expired token (finding
 1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).

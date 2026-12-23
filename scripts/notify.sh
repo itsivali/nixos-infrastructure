@@ -67,7 +67,16 @@ send_email() {
   local subject
   subject="$(echo "${MESSAGE}" | head -1 | tr -d '\200-\377' | cut -c1-80)"
 
-  if ! command -v sendmail >/dev/null 2>&1; then
+  # Callers run under narrow systemd unit PATHs, most without msmtp, so fall
+  # back to the system's sendmail (installed only when Resend is configured)
+  # instead of skipping their alerts (issue #108).
+  local sendmail
+  sendmail="$(command -v sendmail 2>/dev/null || true)"
+  if [[ -z "$sendmail" ]]; then
+    local system_sendmail="${NOTIFY_SYSTEM_SENDMAIL:-/run/current-system/sw/bin/sendmail}"
+    [[ -x "$system_sendmail" ]] && sendmail="$system_sendmail"
+  fi
+  if [[ -z "$sendmail" ]]; then
     echo "notify.sh: sendmail not available, skipping email" >&2
     return 0
   fi
@@ -79,7 +88,7 @@ send_email() {
     echo "Content-Type: text/plain; charset=utf-8"
     echo ""
     echo "${FULL_MSG}"
-  } | sendmail -t || echo "notify.sh: email send failed" >&2
+  } | "$sendmail" -t || echo "notify.sh: email send failed" >&2
 }
 
 ###########################################################################

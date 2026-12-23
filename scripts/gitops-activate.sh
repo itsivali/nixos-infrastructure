@@ -20,7 +20,7 @@
 # system), never "one generation back". Activations are serialised by a lock.
 set -euo pipefail
 
-ACTIVATE_DIR="${GITOPS_ACTIVATE_DIR:-/var/lib/gitops/activate}"
+ACTIVATE_DIR="${GITOPS_ACTIVATE_DIR:-/var/lib/gitops-activate}"
 ACTIVATE_LOCK="${GITOPS_ACTIVATE_LOCK:-/run/gitops-activate.lock}"
 SYSTEM_PROFILE="/nix/var/nix/profiles/system"
 HOST="${HOST_NAME:-$(hostname)}"

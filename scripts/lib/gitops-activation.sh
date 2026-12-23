@@ -16,7 +16,7 @@ gitops_activation_request() {
 # mode. Returns 0 only on status "ok". Args as gitops_activation_request.
 gitops_request_activation() {
   local toplevel="$1" mode="$2" commit="$3"
-  local dir="${GITOPS_ACTIVATE_DIR:-/var/lib/gitops/activate}"
+  local dir="${GITOPS_ACTIVATE_DIR:-/var/lib/gitops-activate}"
   local timeout="${GITOPS_ACTIVATE_TIMEOUT:-1800}"
   local result="${dir}/result.json" tmp waited=0 status=""
 

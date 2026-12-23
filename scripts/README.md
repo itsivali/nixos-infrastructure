@@ -138,8 +138,8 @@ Installing the configuration:
 
 | Script | Purpose | Systemd Unit |
 |--------|---------|--------------|
-| `gitlab-runner-health.sh` | Check GitLab Runner health status | `ivali-gitlab-runner-health.service` |
-| `gitlab-runner-reconcile.sh` | Reconcile GitLab Runner registration | `ivali-gitlab-runner-reconcile.service` |
+| `gitlab-runner-health.sh` | Check GitLab Runner health (https, SSH or ssh:// GitOps remote; repository via the GitLab API token) | `gitlab-runner-health.service` |
+| `gitlab-runner-reconcile.sh` | Reconcile GitLab Runner registration | `gitlab-runner-reconcile.service` |
 | `notify.sh` | Send email notifications | Called by other scripts |
 | `bitwarden.sh` | Bitwarden CLI wrapper for secret retrieval | Manual execution |
 

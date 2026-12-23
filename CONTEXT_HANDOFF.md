@@ -18,34 +18,28 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #106)
+## In progress — this branch (issue #107)
 
-`bugfix/gitlab-token-rotate-the-service-never-ran-no-execs`
+`bugfix/gitops-put-procps-on-the-reconciler-path-the-healt` (the issue title
+is the original proposal; the fix went the other way).
 
-- Finding 2 below: `gitlab-token-rotate.service` had no ExecStart, so
-  systemd refused it and the host token expired.
-- Fix: ExecStart runs `scripts/gitlab-token-rotate.sh`. A rotation commit
-  whose push failed is now rebased and pushed at the start of the next run;
-  before, it was stranded (the revoked host token made every later run fail
-  at the API query). The futile `sudo systemctl start gitops-reconciler`
-  (NoNewPrivileges) and `sudo` in the unit path are removed; the reconciler
-  timer applies the secret.
-- Tests: new check `timer-services-runnable` (every enabled timer's service
-  has an ExecStart or script; RED on main naming only gitlab-token-rotate),
-  and `tests/gitlab-token-rotate.sh` (10 cases, local bare origin; RED on
-  main, GREEN here).
-- Operator decision 2026-12-23: keep the direct push to main (rotation
-  revokes the old token at once, so an MR would leave the host broken until
-  merged).
-- Done outside the repo (GitLab setting, operator-approved 2026-12-23):
-  `main` is protected: push and merge Maintainers, force push off. It had no
-  protection before.
-- Until the operator replaces the expired token, the now-running unit fails
-  daily with "failed to query token info". The new PAT needs the `api` (or
-  `self_rotate`) scope.
+- Finding 7 was mis-framed. `pgrep` drives `skip_if_rebuilding` in
+  `scripts/deployment-health.sh`, which exits 0 ("healthy") while a
+  `nixos-rebuild` runs or systemd is activating. The observers
+  (deployment-health.service, rollback-on-failure; STRICT_HEALTH=false) have
+  procps and rightly skip. The reconciler's post-deploy gate (strict) lacked
+  procps, so it never skipped: correct, but only by accident. Adding procps
+  there would let a concurrent manual rebuild pass an unchecked deploy.
+- Fix: the skip applies only when STRICT_HEALTH is not true; procps is NOT
+  added to the reconciler. A source guard lets the helpers be tested.
+- Test: `tests/deployment-health-rebuild.sh` (check
+  `deployment-health-rebuild`, 6 cases); RED on main (the gate skipped),
+  GREEN here.
 
 ## Merged, awaiting verification
 
+- #106 (!118) token rotation runs (ExecStart) and retries a stranded push.
+  Merged 2026-12-23. Fails daily until the expired token is replaced.
 - #105 (!117) diffutils on the reconciler path. Merged 2026-12-23. The
   reconciler that picks it up is the old unit, so that deploy is staged for
   boot; switch deploys start after the next reboot or a manual switch.
@@ -63,7 +57,7 @@ goes in sequential MRs through `ivali flow`.
 1. **`gitlab_token` (secrets/gitlab.yaml) is expired** — GitLab answers
    "Token is expired". Operator: create a new PAT and `sops` it in. Rotation
    cannot recover an already-expired token.
-2. Fixed in #106 (this branch). **`gitlab-token-rotate.service` had no ExecStart** —
+2. Fixed in #106 (!118). **`gitlab-token-rotate.service` had no ExecStart** —
    `automation/gitlab-token-rotate.nix` defines `rotateScript` but never
    uses it ("Service has no ExecStart= … Refusing."), so rotation never
    ran. That is why the token expired. Needs a check that the unit runs the
@@ -81,9 +75,8 @@ goes in sequential MRs through `ivali flow`.
    #92, including 12:03 today, where new == running). The
    `gitops-activation-mode` check adds diffutils itself, which hides it.
    Fixed in #105 (!117).
-7. `pgrep` (procps) is not on the reconciler unit PATH:
-   `deployment-health.sh` line ~523 then always reports no concurrent
-   `nixos-rebuild`. Harmless to the gate, but wrong; add procps with a test.
+7. Reframed and fixed in #107 (this branch): the rebuild skip is now
+   observer-only, so the gate does not depend on pgrep being absent.
 
 ## Deployment state on prague (runtime, not repository)
 
@@ -169,8 +162,8 @@ goes in sequential MRs through `ivali flow`.
 
 ## Next exact action
 
-Merge #106 after CI passes; the operator replaces the expired token (finding
-1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then findings 3–5 and 7, and the control-plane roadmap (operator
+Merge #107 after CI passes. The operator replaces the expired token (finding
+1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then findings 3–5, and the control-plane roadmap (operator
 decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
 Nix-built frontend bundle, API v1 + SSE, durable job records).
 

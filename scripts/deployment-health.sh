@@ -514,11 +514,16 @@ Time: $(date -Iseconds)" 2>/dev/null || true
 # started/stopped transiently. Running health checks at that point produces
 # false failures that trigger unnecessary rollbacks.
 #
-# Exit 0 (healthy) when either:
+# In observer mode (STRICT_HEALTH=false) only, exit 0 (healthy) when either:
 #   1. nixos-rebuild is actively running, OR
 #   2. systemd is in an activation/deactivation phase.
 
 skip_if_rebuilding() {
+  # Observers only. The GitOps post-deploy gate (STRICT_HEALTH=true) must
+  # check regardless: a concurrent rebuild must not pass an unchecked deploy
+  # as healthy (issue #107).
+  [[ "$STRICT_HEALTH" == "true" ]] && return 0
+
   # Fast path: check for a running nixos-rebuild process
   if pgrep -x nixos-rebuild >/dev/null 2>&1; then
     log "nixos-rebuild is running — skipping health check"
@@ -535,6 +540,11 @@ skip_if_rebuilding() {
       ;;
   esac
 }
+
+# Sourced by tests/deployment-health-rebuild.sh: define the helpers, run nothing.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
 
 skip_if_rebuilding
 

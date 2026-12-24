@@ -18,9 +18,28 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #127): the API could not exec under its AppArmor profile
+## In progress — this branch (issue #128): Tailscale Serve unit syntax
 
-`bugfix/api-unit-cannot-exec-under-its-apparmor-profile-wi`
+`bugfix/tailscale-serve-unit-uses-a-positional-path-the-11`
+
+- !140 (#127) deployed 2026-12-24 23:02 (+03:00): operations-web-ui is
+  active and answers http://127.0.0.1:8080/api/v1/health 200. Remaining
+  failure: tailscale-serve-web-ui ran `tailscale serve --bg --https=443 /
+  http://127.0.0.1:8080` → "Error: invalid argument format" (tailscale
+  1.104 takes the path as `--set-path`), so switch-to-configuration
+  exited 4 and the reconciler still records the deploy failed.
+  networking/tailscale-serve.nix also removed mappings with `--remove`,
+  which does not exist (errors hidden by `|| true`).
+- Fix: `tailscale serve --bg --https=<port> --set-path=<path> <target>`;
+  removal `tailscale serve --https=<port> --set-path=<path> off`.
+- Check `api-on-prague`: the generated start/stop scripts use that syntax
+  and no --remove (RED: 3 failures; GREEN).
+- Verified against the installed CLI as ivali (not the tailscale operator,
+  so nothing applied): old form → "invalid argument format"; new form →
+  parsed, "Access denied" (the unit runs as root); `off` → "handler does
+  not exist" (tolerated). `tailscale serve status` unchanged.
+
+## Issue #127 (!140, merged and deployed 2026-12-24): the API could not exec under its AppArmor profile
 
 - !139 (#126) deployed 2026-12-24 22:17 (+03:00): the namespace error is
   gone; the unit then died at once: `coreutils/bin/env: Operation not

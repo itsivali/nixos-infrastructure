@@ -274,6 +274,18 @@ in
   ivali.services.nginx.enable = true;
 
   ############################################################################
+  # CONTROL-PLANE API (issue #125): loopback only, reached over the tailnet
+  # through Tailscale Serve (HTTPS, no Funnel, no open port). Named
+  # operators and roles: ivali.services.webUI.operators (default: ivali,
+  # admin, the api_token secret).
+  ############################################################################
+  ivali.services.webUI = {
+    enable = true;
+    address = "127.0.0.1";
+    tailscaleServe = true;
+  };
+
+  ############################################################################
   # SECURITY SCANNING
   ############################################################################
   ivali.security.scanning.enable = true;

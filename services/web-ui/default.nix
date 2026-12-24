@@ -106,10 +106,11 @@
             '';
           };
           tokenSecret = lib.mkOption {
-            type = lib.types.strMatching "[a-z][a-z0-9_]*";
+            type = lib.types.strMatching "api_[a-z0-9_]+";
             description = ''
               Key in secrets/web-ui.yaml holding this operator's bearer token
               (at least 32 characters, not shared with another operator).
+              Named api_*: the ivali-api AppArmor profile reads only those.
             '';
           };
         };
@@ -265,6 +266,9 @@
         environment = {
           IVALI_API_JOBS_DIR = "/var/lib/ivali-api/jobs";
           IVALI_API_RESTARTABLE_UNITS = lib.concatStringsSep "," cfg.restartableUnits;
+          # The packaged rollback.sh (with its lib/), never the working
+          # copy's (issue #125).
+          IVALI_API_ROLLBACK_SCRIPT = "${../../scripts}/rollback.sh";
         };
 
         serviceConfig = {

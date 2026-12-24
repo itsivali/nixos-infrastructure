@@ -65,6 +65,16 @@ func NewDeploymentService(repoDir string, audit AuditLogger) *deploymentService 
 	}
 }
 
+// SetRollbackScript makes Rollback run path instead of the repository's
+// scripts/rollback.sh; the API is given the packaged copy so it never runs
+// a working copy's (possibly uncommitted) script (issue #125). Empty keeps
+// the current script.
+func (d *deploymentService) SetRollbackScript(path string) {
+	if path != "" {
+		d.rollbackScript = path
+	}
+}
+
 // Deploy runs a GitOps reconcile of the branch head by starting the
 // reconciler and waiting for that run to finish (a polkit rule lets the
 // operator start exactly this unit; no sudo). It fails when the run fails.

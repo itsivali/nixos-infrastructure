@@ -14,12 +14,17 @@ info:
       Internal errors never include the underlying error text; look the
       request ID up in the server log.
     * Authentication: `Authorization: Bearer <token>` on every route except
-      `/api/v1/health`. Mutating routes (none in v1 yet) also need the
-      HMAC signature v2 headers described in `ivali api --help`.
+      `/api/v1/health`. Mutating (POST) routes also need the HMAC signature
+      v2 headers (X-Request-Timestamp, X-Request-Nonce, X-Request-Signature)
+      described in `ivali api --help`.
+    * Mutations run as durable background jobs (issue #121): the POST
+      answers 202 with the job and `Location: /api/v1/jobs/{id}`. One
+      operation at a time (409 `conflict`). A job left running when the API
+      stopped is reported `interrupted` (outcome unknown), never `succeeded`.
     * Rate limit: 10 requests/s per TCP peer, burst 100 (`/health` exempt).
 
-    The legacy unversioned `/api/*` routes are not part of this contract
-    and will be removed once v1 has mutating endpoints.
+    The legacy unversioned `/api/*` routes were removed (issue #121); they
+    answer 404 like any unknown path.
 
     This file is checked against the route table (`v1Routes`) by
     `TestV1_OpenAPIMatchesRoutes`: an undocumented or missing route fails
@@ -85,6 +90,107 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
+
+    post:
+      summary: Deploy the GitOps branch head (background job)
+      description: Starts the GitOps reconciler and follows that run to its end. A commit cannot be chosen; under GitOps a commit is deployed by merging it.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/rollbacks:
+    post:
+      summary: Roll back to a previous system generation (background job)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                generation:
+                  type: integer
+                  minimum: 1
+                  description: Exact generation to return to; omitted for the newest generation older than the running one.
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/services/{unit}/restart:
+    post:
+      summary: Restart an allowlisted systemd unit (background job)
+      parameters:
+        - name: unit
+          in: path
+          required: true
+          description: A unit from the deployment's restartable list (the same list the polkit rule allows).
+          schema: { type: string, pattern: "^[a-zA-Z0-9_.@-]+\\.(service|timer)$" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/jobs:
+    get:
+      summary: Background jobs, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Jobs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobListEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/jobs/{id}:
+    get:
+      summary: One background job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$" }
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No such job.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/v1/generations:
     get:
@@ -165,6 +271,25 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    JobAccepted:
+      description: The job was recorded and started; follow it at the Location.
+      headers:
+        Location:
+          description: /api/v1/jobs/{id}
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/JobEnvelope" }
+    Conflict:
+      description: Another operation is queued or running.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: The job store is not available.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     Internal:
       description: Server-side failure; details are only in the server log.
       content:
@@ -188,7 +313,7 @@ components:
           properties:
             code:
               type: string
-              enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, rate_limited, internal]
+              enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, conflict, rate_limited, unavailable, internal]
             message: { type: string }
             request_id: { type: string }
 
@@ -235,6 +360,35 @@ components:
       type: object
       description: operations.AuditEntry
       additionalProperties: true
+
+    Job:
+      type: object
+      required: [id, kind, state, actor, created]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [deploy, rollback, restart] }
+        state: { type: string, enum: [queued, running, succeeded, failed, interrupted] }
+        actor: { type: string }
+        request_id: { type: string }
+        params: { type: object, additionalProperties: { type: string } }
+        created: { type: string, format: date-time }
+        started: { type: string, format: date-time }
+        finished: { type: string, format: date-time }
+        error: { type: string }
+        result: { description: "The operation's result (deployment record, rollback result, unit)." }
+
+    JobEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: "#/components/schemas/Job" }
+        meta: { $ref: "#/components/schemas/Meta" }
+    JobListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Job" } }
+        meta: { $ref: "#/components/schemas/Meta" }
 
     HealthEnvelope:
       type: object

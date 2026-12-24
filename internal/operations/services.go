@@ -8,11 +8,19 @@ import (
 )
 
 // serviceManager implements ServiceManager.
-type serviceManager struct{}
+type serviceManager struct {
+	// run executes a command and returns its combined output (tests stub it).
+	run func(ctx context.Context, name string, args ...string) ([]byte, error)
+}
 
 // NewServiceManager creates a service manager.
 func NewServiceManager() *serviceManager {
-	return &serviceManager{}
+	return &serviceManager{
+		run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			// #nosec G204 -- fixed systemctl path; callers validate the unit name.
+			return exec.CommandContext(ctx, name, args...).CombinedOutput()
+		},
+	}
 }
 
 func (s *serviceManager) List(ctx context.Context) ([]ServiceStatus, error) {
@@ -84,10 +92,11 @@ func (s *serviceManager) Status(ctx context.Context, name string) (*ServiceStatu
 }
 
 func (s *serviceManager) Restart(ctx context.Context, name string) error {
-	cmd := exec.CommandContext(ctx, "sudo", "systemctl", "restart", name)
-	out, err := cmd.CombinedOutput()
+	// No sudo: the API runs with NoNewPrivileges; a polkit rule lets the
+	// operator restart only the allowlisted units (issue #121).
+	out, err := s.run(ctx, "/run/current-system/sw/bin/systemctl", "restart", name)
 	if err != nil {
-		return fmt.Errorf("restart %s: %w: %s", name, err, string(out))
+		return fmt.Errorf("restart %s: %w: %s", name, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

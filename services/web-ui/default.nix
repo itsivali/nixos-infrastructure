@@ -73,6 +73,27 @@
       '';
     };
 
+    restartableUnits = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "[a-zA-Z0-9_.@-]+\\.(service|timer)");
+      default = [
+        "nginx.service"
+        "prometheus.service"
+        "grafana-server.service"
+        "loki.service"
+        "alertmanager.service"
+        "deployment-health.timer"
+        "gitops-reconciler.timer"
+        "restic-backup.timer"
+      ];
+      description = ''
+        Units POST /api/v1/services/{unit}/restart may restart: the single
+        source for both the API (IVALI_API_RESTARTABLE_UNITS) and the polkit
+        rule. sshd, tailscaled and NetworkManager are left out on purpose:
+        restarting them through an API reached over Tailscale can cut off
+        the operator's own access.
+      '';
+    };
+
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -88,6 +109,30 @@
       cfg = config.ivali.services.webUI;
     in
     lib.mkIf cfg.enable {
+      # The API (User=ivali, NoNewPrivileges) cannot use sudo (issue #121).
+      # Polkit lets it start exactly the GitOps reconciler and restart only
+      # cfg.restartableUnits, over D-Bus. Rollback goes through the
+      # gitops-activate request boundary instead (ReadWritePaths below).
+      # The markers let the `api-polkit` check test this rule on its own.
+      security.polkit.extraConfig = ''
+        // ivali-api:begin
+        polkit.addRule(function(action, subject) {
+          if (action.id != "org.freedesktop.systemd1.manage-units" || subject.user != "ivali") {
+            return polkit.Result.NOT_HANDLED;
+          }
+          var unit = action.lookup("unit"), verb = action.lookup("verb");
+          if (unit == "gitops-reconciler.service" && verb == "start") {
+            return polkit.Result.YES;
+          }
+          var restartable = ${builtins.toJSON cfg.restartableUnits};
+          if (verb == "restart" && restartable.indexOf(unit) >= 0) {
+            return polkit.Result.YES;
+          }
+          return polkit.Result.NOT_HANDLED;
+        });
+        // ivali-api:end
+      '';
+
       # Validate configuration
       assertions = [
         {
@@ -156,6 +201,11 @@
           echo "[operations-web-ui] Tailscale Serve: ${if cfg.tailscaleServe then "enabled" else "disabled"}"
         '';
 
+        environment = {
+          IVALI_API_JOBS_DIR = "/var/lib/ivali-api/jobs";
+          IVALI_API_RESTARTABLE_UNITS = lib.concatStringsSep "," cfg.restartableUnits;
+        };
+
         serviceConfig = {
           Type = "simple";
           User = "ivali";
@@ -184,11 +234,14 @@
             "/var/lib/observability"
             "/run/deploy.lock"
             "/tmp"
+            # Rollback writes its activation request here (gitops-activate).
+            "-/var/lib/gitops-activate"
           ] ++ lib.optionals cfg.tailscaleServe [
             "/var/lib/tailscale-metrics"
           ];
 
-          StateDirectory = "deployment";
+          # ivali-api: durable job records (issue #121).
+          StateDirectory = [ "deployment" "ivali-api" ];
 
           # Restrict system calls
           SystemCallFilter = [ "@system-service" "~@privileged" "~@resources" ];

@@ -65,11 +65,11 @@ func NewDeploymentService(repoDir string, audit AuditLogger) *deploymentService 
 	}
 }
 
-// Deploy requests a GitOps deploy of the branch head by starting the
-// reconciler (non-blocking; the operator's sudo policy allows exactly this
-// without a password). The reconciler records the outcome in
-// last-deploy.json. An explicit commit is refused: under GitOps a commit
-// is deployed by merging it.
+// Deploy runs a GitOps reconcile of the branch head by starting the
+// reconciler and waiting for that run to finish (a polkit rule lets the
+// operator start exactly this unit; no sudo). It fails when the run fails.
+// The reconciler records the details in last-deploy.json. An explicit
+// commit is refused: under GitOps a commit is deployed by merging it.
 func (d *deploymentService) Deploy(ctx context.Context, opts DeployOpts) (*DeploymentRecord, error) {
 	if opts.Commit != "" {
 		return nil, fmt.Errorf("cannot deploy commit %s directly: merge it to the GitOps branch; the reconciler deploys the branch head", opts.Commit)
@@ -86,14 +86,20 @@ func (d *deploymentService) Deploy(ctx context.Context, opts DeployOpts) (*Deplo
 		PreviousGen: d.getCurrentGeneration(ctx),
 	}
 
-	out, err := d.run(ctx, nil, "sudo", "-n", "/run/current-system/sw/bin/systemctl", "start", "gitops-reconciler.service", "--no-block")
+	// No sudo: the API runs with NoNewPrivileges, where sudo cannot work; a
+	// polkit rule lets the operator start exactly this unit (issue #121).
+	// Blocking start: for a oneshot it returns when the reconcile run ends
+	// and fails when the run fails, so the caller gets the real outcome.
+	out, err := d.run(ctx, nil, "/run/current-system/sw/bin/systemctl", "start", "gitops-reconciler.service")
 	if err != nil {
 		record.State = StateFailed
-		record.Error = fmt.Sprintf("could not start gitops-reconciler: %v: %s", err, strings.TrimSpace(string(out)))
+		record.Error = fmt.Sprintf("gitops-reconciler run failed: %v: %s", err, strings.TrimSpace(string(out)))
 		d.auditDeployment(ctx, record, "failed")
 		return record, fmt.Errorf("%s", record.Error)
 	}
-	d.auditDeployment(ctx, record, "requested")
+	record.State = StateComplete
+	record.Generation = d.getCurrentGeneration(ctx)
+	d.auditDeployment(ctx, record, "success")
 	return record, nil
 }
 

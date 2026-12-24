@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/itsivali/nixos-infrastructure/internal/jobs"
 	"github.com/itsivali/nixos-infrastructure/internal/operations"
 )
 
@@ -31,6 +32,9 @@ type Server struct {
 	generations operations.GenerationService
 	services    operations.ServiceManager
 	audit       operations.AuditLogger
+	jobs        *jobs.Manager // background operations (deploy, rollback, restart)
+	jobsDir     string        // opened by Start when jobs is nil
+	restartable map[string]bool
 
 	// Security
 	apiToken       string
@@ -52,16 +56,23 @@ type Config struct {
 	RepoDir        string
 	APIToken       string
 	SecondaryToken string
-	// HMACSecret is the shared secret used to verify HMAC-SHA256 request
-	// signatures on mutating (POST) endpoints. Clients must send a
-	// signature over {method}\n{path}\n{unix-timestamp} in the headers
-	// X-Request-Timestamp and X-Request-Signature; see verifyRequestSignature.
+	// HMACSecret verifies the HMAC-SHA256 signature (contract v2) that every
+	// mutating request must carry: over
+	// "<METHOD>\n<path>\n<unix-ts>\n<nonce>\n<hex sha256(body)>", in
+	// X-Request-Timestamp, X-Request-Nonce and X-Request-Signature; see
+	// verifyRequestSignature.
 	HMACSecret     string
 	AllowedOrigins []string
 	// Insecure allows the server to start without an API token.
 	// When false and APIToken is empty, Start() returns an error.
 	// This prevents accidental anonymous access to privileged endpoints.
 	Insecure bool
+	// JobsDir holds the durable job records (default /var/lib/ivali-api/jobs).
+	JobsDir string
+	// RestartableUnits is the set POST /api/v1/services/{unit}/restart may
+	// restart; from Nix, the same list the polkit rule allows. Empty: the
+	// built-in ServiceRestartAllowlist.
+	RestartableUnits []string
 }
 
 // rateLimiter provides token-bucket rate limiting per IP
@@ -140,7 +151,21 @@ func NewServer(cfg Config) *Server {
 		allowedOrigins = []string{"http://127.0.0.1:8080"}
 	}
 
+	jobsDir := cfg.JobsDir
+	if jobsDir == "" {
+		jobsDir = "/var/lib/ivali-api/jobs"
+	}
+	var restartable map[string]bool
+	if len(cfg.RestartableUnits) > 0 {
+		restartable = make(map[string]bool, len(cfg.RestartableUnits))
+		for _, u := range cfg.RestartableUnits {
+			restartable[strings.TrimSpace(u)] = true
+		}
+	}
+
 	return &Server{
+		jobsDir:        jobsDir,
+		restartable:    restartable,
 		addr:           cfg.Addr,
 		repoDir:        cfg.RepoDir,
 		deployment:     deploy,
@@ -171,6 +196,16 @@ func (s *Server) Start() error {
 		log.Printf("WARNING: Starting API server without authentication (insecure mode)")
 	}
 
+	// Open the job store; jobs a previous process left running are marked
+	// interrupted here, before any request is served.
+	if s.jobs == nil {
+		m, err := jobs.New(s.jobsDir)
+		if err != nil {
+			return fmt.Errorf("job store: %w", err)
+		}
+		s.jobs = m
+	}
+
 	handler := s.Handler()
 
 	srv := &http.Server{
@@ -189,21 +224,6 @@ func (s *Server) Start() error {
 // serves it; tests drive it directly.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-
-	// Health endpoints (no auth required)
-	mux.HandleFunc("/api/health", s.handleHealth)
-
-	// Authenticated endpoints
-	mux.HandleFunc("/api/status", s.requireAuth(s.handleStatus))
-	mux.HandleFunc("/api/drift", s.requireAuth(s.handleDrift))
-	mux.HandleFunc("/api/deployments", s.requireAuth(s.handleDeployments))
-	mux.HandleFunc("/api/deployments/latest", s.requireAuth(s.handleLatestDeployment))
-	mux.HandleFunc("/api/deploy", s.requireAuth(s.handleDeploy))
-	mux.HandleFunc("/api/rollback", s.requireAuth(s.handleRollback))
-	mux.HandleFunc("/api/generations", s.requireAuth(s.handleGenerations))
-	mux.HandleFunc("/api/services", s.requireAuth(s.handleServices))
-	mux.HandleFunc("/api/services/", s.requireAuth(s.handleServiceAction))
-	mux.HandleFunc("/api/audit", s.requireAuth(s.handleAudit))
 
 	// Versioned API (v1.go).
 	s.registerV1(mux)
@@ -374,6 +394,11 @@ func (s *Server) auditAuthFailure(r *http.Request, reason string) {
 
 // validateServiceName checks if a service name is valid and in the allowlist
 func validateServiceName(name string) error {
+	return validateUnitName(name, ServiceRestartAllowlist)
+}
+
+// validateUnitName checks format, path traversal and the given allowlist.
+func validateUnitName(name string, allow map[string]bool) error {
 	// Clean the name
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -391,25 +416,11 @@ func validateServiceName(name string) error {
 	}
 
 	// Check allowlist
-	if !ServiceRestartAllowlist[name] {
+	if !allow[name] {
 		return fmt.Errorf("service %s is not in the restart allowlist", name)
 	}
 
 	return nil
-}
-
-// extractServiceName extracts and validates service name from URL path
-func extractServiceName(path string) (string, error) {
-	// Expected format: /api/services/{name}/restart
-	prefix := "/api/services/"
-	suffix := "/restart"
-
-	if !strings.HasPrefix(path, prefix) || !strings.HasSuffix(path, suffix) {
-		return "", fmt.Errorf("invalid service action path: %s", path)
-	}
-
-	name := path[len(prefix) : len(path)-len(suffix)]
-	return name, validateServiceName(name)
 }
 
 func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
@@ -465,7 +476,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Skip rate limiting for health endpoint
-		if r.URL.Path == "/api/health" || r.URL.Path == v1Prefix+"/health" {
+		if r.URL.Path == v1Prefix+"/health" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -486,216 +497,8 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// RequestSizeLimit limits request body size
-const RequestSizeLimit = 1 << 20 // 1MB
-
 func (s *Server) writeJSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
-}
-
-func (s *Server) writeError(w http.ResponseWriter, status int, message string) {
-	s.writeJSON(w, status, map[string]string{"error": message})
-}
-
-// Handlers
-
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	health, err := s.health.Check(r.Context())
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("health check failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, health)
-}
-
-func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	status, err := s.deployment.Status(r.Context())
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("status failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, status)
-}
-
-func (s *Server) handleDrift(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	report, err := s.drift.Detect(r.Context())
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("drift detection failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, report)
-}
-
-func (s *Server) handleDeployments(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	history, err := s.deployment.History(r.Context(), 20)
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("history failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, history)
-}
-
-func (s *Server) handleLatestDeployment(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	status, err := s.deployment.Status(r.Context())
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("status failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, status)
-}
-
-func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	// Limit request body size
-	r.Body = http.MaxBytesReader(w, r.Body, RequestSizeLimit)
-
-	var opts operations.DeployOpts
-	if err := json.NewDecoder(r.Body).Decode(&opts); err != nil {
-		s.writeError(w, 400, "invalid request body")
-		return
-	}
-
-	// Server-derived actor identity (never trust client-supplied actor)
-	opts.Actor = "api"
-	if opts.Source == "" {
-		opts.Source = "web-ui"
-	}
-
-	record, err := s.deployment.Deploy(r.Context(), opts)
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("deploy failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, record)
-}
-
-func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	// Limit request body size
-	r.Body = http.MaxBytesReader(w, r.Body, RequestSizeLimit)
-
-	var opts operations.RollbackOpts
-	if err := json.NewDecoder(r.Body).Decode(&opts); err != nil {
-		s.writeError(w, 400, "invalid request body")
-		return
-	}
-
-	// Server-derived actor identity
-	opts.Actor = "api"
-
-	result, err := s.deployment.Rollback(r.Context(), opts)
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("rollback failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, result)
-}
-
-func (s *Server) handleGenerations(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	generations, err := s.generations.List(r.Context())
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("list generations failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, generations)
-}
-
-func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	services, err := s.services.List(r.Context())
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("list services failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, services)
-}
-
-func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
-	// Extract and validate service name from path: /api/services/{name}/restart
-	name, err := extractServiceName(r.URL.Path)
-	if err != nil {
-		s.writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if r.Method != http.MethodPost {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	if err := s.services.Restart(r.Context(), name); err != nil {
-		s.writeError(w, 500, fmt.Sprintf("restart failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, map[string]string{"status": "restarted", "service": name})
-}
-
-func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeError(w, 405, "method not allowed")
-		return
-	}
-
-	action := r.URL.Query().Get("action")
-	entries, err := s.audit.Query(r.Context(), 50, action)
-	if err != nil {
-		s.writeError(w, 500, fmt.Sprintf("query audit failed: %v", err))
-		return
-	}
-
-	s.writeJSON(w, 200, entries)
 }

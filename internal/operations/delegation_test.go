@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,12 +62,30 @@ func TestDeployRequestsTheGitOpsReconciler(t *testing.T) {
 	}
 	c := (*calls)[0]
 	got := c.name + " " + strings.Join(c.args, " ")
-	want := "sudo -n /run/current-system/sw/bin/systemctl start gitops-reconciler.service --no-block"
+	// No sudo: the API runs with NoNewPrivileges, so sudo can never work there
+	// (issue #121); polkit lets the operator start exactly this unit. Blocking
+	// (no --no-block): starting a oneshot waits for the reconcile run and
+	// fails when it fails, so the job reports the run's real outcome.
+	want := "/run/current-system/sw/bin/systemctl start gitops-reconciler.service"
 	if got != want {
 		t.Errorf("Deploy ran %q, want %q", got, want)
 	}
-	if record.State != StateRequested {
-		t.Errorf("record state %q, want %q", record.State, StateRequested)
+	if record.State != StateComplete {
+		t.Errorf("record state %q, want %q after a successful run", record.State, StateComplete)
+	}
+}
+
+func TestDeployReportsAFailedReconcileRun(t *testing.T) {
+	d, _ := recordingService(t)
+	d.run = func(context.Context, []string, string, ...string) ([]byte, error) {
+		return []byte("Job for gitops-reconciler.service failed"), errors.New("exit status 1")
+	}
+	record, err := d.Deploy(context.Background(), DeployOpts{Actor: "api", Source: "web-ui"})
+	if err == nil {
+		t.Fatal("Deploy returned no error for a failed reconcile run")
+	}
+	if record == nil || record.State != StateFailed || !strings.Contains(record.Error, "failed") {
+		t.Errorf("record = %+v, want state failed with the error", record)
 	}
 }
 

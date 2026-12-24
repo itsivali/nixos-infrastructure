@@ -26,8 +26,8 @@ import (
 //   - Internal errors are logged with the request ID; the client gets only
 //     "internal error" and the ID, never the underlying error text.
 //
-// The legacy unversioned /api/* routes remain until v1 has mutating
-// endpoints (deploy/rollback as jobs), then they are removed.
+// The legacy unversioned /api/* routes were removed once v1 had its
+// mutating endpoints (issue #121); they now answer the JSON 404.
 
 const v1Prefix = "/api/v1"
 
@@ -47,10 +47,34 @@ var v1Routes = []v1Route{
 	{http.MethodGet, v1Prefix + "/generations", true, (*Server).v1Generations},
 	{http.MethodGet, v1Prefix + "/services", true, (*Server).v1Services},
 	{http.MethodGet, v1Prefix + "/audit", true, (*Server).v1Audit},
+
+	// Mutations: background jobs (v1_jobs.go); signature v2 required.
+	{http.MethodPost, v1Prefix + "/deployments", true, (*Server).v1DeployCreate},
+	{http.MethodPost, v1Prefix + "/rollbacks", true, (*Server).v1RollbackCreate},
+	{http.MethodPost, v1Prefix + "/services/{unit}/restart", true, (*Server).v1ServiceRestart},
+	{http.MethodGet, v1Prefix + "/jobs", true, (*Server).v1JobsList},
+	{http.MethodGet, v1Prefix + "/jobs/{id}", true, (*Server).v1JobGet},
 }
 
-func isV1(r *http.Request) bool {
-	return r.URL.Path == v1Prefix || strings.HasPrefix(r.URL.Path, v1Prefix+"/")
+// routeMatches reports whether path fits a route pattern, where a {name}
+// segment matches any one non-empty segment.
+func routeMatches(pattern, path string) bool {
+	ps, xs := strings.Split(pattern, "/"), strings.Split(path, "/")
+	if len(ps) != len(xs) {
+		return false
+	}
+	for i := range ps {
+		if strings.HasPrefix(ps[i], "{") && strings.HasSuffix(ps[i], "}") {
+			if xs[i] == "" {
+				return false
+			}
+			continue
+		}
+		if ps[i] != xs[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // registerV1 adds the v1 routes and the v1 catch-all (JSON 404/405).
@@ -62,7 +86,9 @@ func (s *Server) registerV1(mux *http.ServeMux) {
 		}
 		mux.HandleFunc(rt.Method+" "+rt.Path, h)
 	}
-	mux.HandleFunc(v1Prefix+"/", s.v1NoRoute)
+	// Everything else, including the removed unversioned /api/* routes:
+	// JSON 404, or 405 with Allow when the path exists under another method.
+	mux.HandleFunc("/", s.v1NoRoute)
 }
 
 // v1NoRoute answers requests no v1 route matched: 405 with Allow when the
@@ -70,7 +96,7 @@ func (s *Server) registerV1(mux *http.ServeMux) {
 func (s *Server) v1NoRoute(w http.ResponseWriter, r *http.Request) {
 	var allow []string
 	for _, rt := range v1Routes {
-		if rt.Path == r.URL.Path {
+		if routeMatches(rt.Path, r.URL.Path) {
 			allow = append(allow, rt.Method)
 		}
 	}
@@ -147,14 +173,11 @@ func (s *Server) v1Internal(w http.ResponseWriter, r *http.Request, op string, e
 	s.v1Error(w, r, http.StatusInternalServerError, "internal", "internal error")
 }
 
-// fail writes an error in the format of the route family: the v1 envelope
-// under /api/v1, the legacy {"error": message} elsewhere.
+// fail writes a middleware error (auth, CORS, rate limit) in the v1
+// envelope; there is no other route family since the legacy API was
+// removed (issue #121).
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, code, message string) {
-	if isV1(r) {
-		s.v1Error(w, r, status, code, message)
-		return
-	}
-	s.writeError(w, status, message)
+	s.v1Error(w, r, status, code, message)
 }
 
 // ── Handlers ───────────────────────────────────────────────────────────

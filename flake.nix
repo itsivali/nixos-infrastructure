@@ -584,6 +584,68 @@
               touch $out
             '';
 
+        # The API's privileges (issue #121): no sudo; a polkit rule lets user
+        # ivali start exactly gitops-reconciler and restart only the
+        # restartable units. The rule itself is run in node against a stub
+        # polkit object, with the near misses. Evaluated with webUI enabled.
+        api-polkit =
+          let
+            on = (nixosConfigurations.prague.extendModules {
+              modules = [{ ivali.services.webUI = { enable = true; tailscaleServe = false; }; }];
+            }).config;
+            svc = on.systemd.services.operations-web-ui;
+            units = on.ivali.services.webUI.restartableUnits;
+            rules = on.security.polkit.extraConfig;
+            failures =
+              lib.optional (!(lib.hasInfix "// ivali-api:begin" rules)) "polkit rule for the API is missing"
+              ++ lib.optional ((svc.environment.IVALI_API_RESTARTABLE_UNITS or "") != lib.concatStringsSep "," units)
+                "IVALI_API_RESTARTABLE_UNITS differs from restartableUnits"
+              ++ lib.optional (!(builtins.elem "-/var/lib/gitops-activate" (svc.serviceConfig.ReadWritePaths or [ ])))
+                "the API cannot write rollback requests (/var/lib/gitops-activate)"
+              ++ lib.optional (!(builtins.elem "ivali-api" (lib.toList (svc.serviceConfig.StateDirectory or [ ]))))
+                "no ivali-api state directory for job records"
+              ++ lib.optional (lib.hasInfix "sudo" (svc.serviceConfig.ExecStart or "")) "the API is started through sudo";
+            ruleFile = pkgs.writeText "ivali-api-polkit.js" rules;
+            testJs = pkgs.writeText "api-polkit-test.js" ''
+              const fs = require("fs");
+              const all = fs.readFileSync(process.argv[2], "utf8");
+              const src = all.slice(all.indexOf("// ivali-api:begin"), all.indexOf("// ivali-api:end"));
+              const rules = [];
+              const polkit = { Result: { YES: "yes", NO: "no", NOT_HANDLED: "not-handled" },
+                               addRule: (f) => rules.push(f) };
+              new Function("polkit", src)(polkit);
+              const ask = (id, user, unit, verb) => rules[0](
+                { id, lookup: (k) => ({ unit, verb })[k] }, { user });
+              const M = "org.freedesktop.systemd1.manage-units";
+              const cases = [
+                [M, "ivali", "gitops-reconciler.service", "start", "yes"],
+                [M, "ivali", "nginx.service", "restart", "yes"],
+                [M, "ivali", "gitops-reconciler.timer", "restart", "yes"],
+                [M, "ivali", "sshd.service", "restart", "not-handled"],
+                [M, "ivali", "tailscaled.service", "restart", "not-handled"],
+                [M, "ivali", "gitops-reconciler.service", "stop", "not-handled"],
+                [M, "ivali", "nginx.service", "start", "not-handled"],
+                [M, "ivali", "gitops-activate.service", "start", "not-handled"],
+                [M, "mallory", "gitops-reconciler.service", "start", "not-handled"],
+                ["org.freedesktop.login1.reboot", "ivali", "", "", "not-handled"],
+              ];
+              let fail = 0;
+              for (const [id, user, unit, verb, want] of cases) {
+                const got = ask(id, user, unit, verb);
+                console.log((got === want ? "ok   - " : "FAIL - ") + [user, verb, unit || id].join(" ") + " -> " + got);
+                if (got !== want) fail = 1;
+              }
+              process.exit(fail);
+            '';
+          in
+          if failures != [ ] then
+            throw "api-polkit: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "api-polkit" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+              node ${testJs} ${ruleFile}
+              touch $out
+            '';
+
         # The reconciler's origin is GITOPS_REPO; a token-bearing URL left by
         # an old clone is replaced and never logged (#120).
         gitops-remote =

@@ -680,13 +680,27 @@
               ++ lib.optional (unguaranteed != [ ])
                 "ReadWritePaths that may not exist at start (prefix with - or create them): ${builtins.concatStringsSep " " unguaranteed}"
               ++ lib.optional (profile == null) "no ivali-api AppArmor profile"
-              ++ lib.optional (svc.serviceConfig.AppArmorProfile or null != "ivali-api") "the API unit is not confined by ivali-api"
+              ++ lib.concatMap
+                (d: lib.optional (!(builtins.elem d (svc.serviceConfig.InaccessiblePaths or [ ]))) "the API can read ${d}")
+                [ "-/home/ivali/.ssh" "-/home/ivali/.gnupg" ]
               ++ lib.optional (!(lib.all (lib.hasPrefix "api_") tokenSecrets)) "an operator token secret is not named api_* (the profile reads only those)";
           in
           if failures != [ ] then
             throw "api-on-prague: ${builtins.concatStringsSep "; " failures}"
           else
+          # Issue #127: under NoNewPrivileges AppArmor refuses every exec
+          # transition (ux/px/cx: "Operation not permitted"), so a unit with
+          # NNP must not be attached to a profile that relies on them.
             pkgs.runCommand "api-on-prague" { nativeBuildInputs = [ pkgs.apparmor-parser pkgs.gnugrep ]; } ''
+              attached=${lib.escapeShellArg (svc.serviceConfig.AppArmorProfile or "")}
+              nnp=${lib.boolToString (svc.serviceConfig.NoNewPrivileges or false)}
+              if [ -n "$attached" ] && [ "$nnp" = true ]; then
+                ap=${c.security.apparmor.policies.${svc.serviceConfig.AppArmorProfile or "ivali-api"}.path}
+                if grep -nE '\b[uUpPcC]x\b' "$ap"; then
+                  echo "the unit has NoNewPrivileges and its AppArmor profile $attached uses exec transitions: every such exec fails"
+                  exit 1
+                fi
+              fi
               p=${profile}
               for rule in '/run/secrets.d/*/api_* r,' '/var/lib/ivali-api/{,**} rwk,'; do
                 grep -qF -- "$rule" "$p" || { echo "profile lacks: $rule"; exit 1; }

@@ -319,10 +319,21 @@
           # Restrict socket address families to inet (TCP/UDP) and unix (systemd/D-Bus)
           RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
 
-          # AppArmor confinement (requires the ivali-api profile in
-          # security/apparmor.nix). Exec'd tools (git/nix/systemctl) run
-          # unconfined via the profile's `ux` rules.
-          AppArmorProfile = lib.mkIf (config.security.apparmor.enable or false) "ivali-api";
+          # No AppArmor profile (issue #127, operator decision 2026-12-24): under
+
+          # NoNewPrivileges AppArmor refuses every exec transition, and the
+
+          # ivali-api profile ran each tool it needs (systemctl, journalctl, git,
+
+          # nix, rollback.sh) through `ux`, so the unit could not exec anything
+
+          # ("Operation not permitted"). NoNewPrivileges and the sandbox above
+
+          # stay; the profile's one protection beyond them is kept here. A working
+
+          # (ix-based) profile is follow-up work, tested under NoNewPrivileges.
+
+          InaccessiblePaths = [ "-/home/ivali/.ssh" "-/home/ivali/.gnupg" ];
         };
 
         # Health check for systemd

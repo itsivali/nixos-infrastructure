@@ -668,6 +668,12 @@
               ++ lib.optional (reconciler.serviceConfig ? SuccessExitStatus) "gitops-reconciler masks failures (SuccessExitStatus=${toString reconciler.serviceConfig.SuccessExitStatus})"
               ++ lib.optional (builtins.any (p: lib.hasPrefix "nixos-rebuild" (p.pname or p.name or "")) reconciler.path) "gitops-reconciler still carries nixos-rebuild (activation belongs to gitops-activate)"
               ++ lib.optional (lib.hasInfix "sudo " (builtins.readFile ./scripts/gitops-reconcile.sh)) "scripts/gitops-reconcile.sh still calls sudo"
+              # The activator runs switch-to-configuration on behalf of the
+              # reconciler, which waits for its result. If activation also
+              # restarts the reconciler (its unit changed), the start job
+              # waits for the reconciler's run to finish: a deadlock until
+              # the 30-minute timeout (first seen 2026-12-24, issue #119).
+              ++ lib.optional (reconciler.restartIfChanged or true) "gitops-reconciler restartIfChanged must be false (activation would wait on its own requester)"
               ++ lib.optional (act == null) "no gitops-activate service"
               ++ lib.optional (act != null && (act.serviceConfig.User or "root") != "root") "gitops-activate must run as root"
               ++ lib.optional (pathUnit == null) "no gitops-activate path unit"

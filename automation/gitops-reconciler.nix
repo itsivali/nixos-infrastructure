@@ -96,6 +96,13 @@ in
     systemd.services.gitops-reconciler = {
       description = "Fleet GitOps Reconciliation Loop";
 
+      # Never restarted by an activation: the activation it requested
+      # (gitops-activate → switch-to-configuration) would otherwise wait for
+      # this run to finish while this run waits for the activation — a
+      # deadlock until the 30-minute timeout (issue #119). It is a timer-
+      # driven oneshot; the next tick uses the new unit.
+      restartIfChanged = false;
+
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
 

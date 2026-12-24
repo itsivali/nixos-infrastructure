@@ -18,76 +18,33 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #117): GitLab token rotation
+## In progress — this branch (issue #119): activation deadlock
 
-`security/gitlab-token-rotate-now-or-replace-an-expired-pat-` (stacked on
-#116 !129, #115 !128, #114 !127). Operator request 2026-12-24: a script
-that rotates the GitLab PAT, with full repo access through the token.
+`bugfix/gitops-activation-deadlocks-when-it-restarts-the-r`
 
-- Constraint: GitLab lets a non-admin create an api-scoped PAT only in the
-  web UI (the API allows k8s_proxy only); self-rotation needs a valid
-  token. Project access tokens (repo-scoped) need Premium; the namespace is
-  on the free plan, so the host token is an account-wide PAT.
-- `scripts/gitlab-token-replace.sh` (expired/revoked/compromised): opens
-  the pre-filled token page (name prague-host-<date>, scopes api +
-  write_repository), reads the token hidden, checks it with GitLab (active,
-  api scope, account willisivali, repository readable), writes it into
-  secrets/gitlab.yaml with sops (other keys kept), verifies by hash.
-- `scripts/gitlab-token-rotate.sh --now`: rotate a valid token immediately.
-  It now uses `scripts/lib/gitlab-token.sh`: the token never goes on a
-  command line (curl header on stdin; jq --rawfile; sops sees paths only),
-  and sops gets the worktree's .sops.yaml explicitly (sops looks for it from
-  the current directory, / under systemd — the inline code would have failed
-  on its first real run). notify.sh comes from the packaged scripts dir.
-  Packaged as the whole scripts/ directory (service, check, smoke test).
-- Tests: `tests/gitlab-token-replace.sh` (16) and
-  `tests/gitlab-token-rotate-now.sh` (8), real sops + age with a throwaway
-  key; RED first, GREEN; the publish-path test still 10/10. Live: the
-  current expired token was refused by real GitLab and the (scratch) file
-  left unchanged.
-- Operator next: create the token in the UI, run
-  `scripts/gitlab-token-replace.sh` in a terminal, commit through ivali
-  flow, rebuild.
+- 2026-12-24 00:25 UTC, the first `switch` deploy after #105: the
+  reconciler requested `gitops-activate switch` and waited for its result;
+  `switch-to-configuration` restarted gitops-reconciler (its unit changed in
+  that deploy) and waited for the oneshot's run to finish. Deadlock until
+  the reconciler's 30-minute activation timeout (00:55 UTC). The operator's
+  manual `nixos-rebuild switch` of the same system then failed with "Could
+  not acquire lock". Everything except that final wait had already run
+  (secrets incl. the new gitlab_token installed).
+- Expected resolution without intervention: the reconciler times out
+  (one false "Activation failed" mail, no rollback), switch-to-configuration
+  completes, the next timer run redeploys the identical system and records
+  it.
+- Fix: `restartIfChanged = false` on gitops-reconciler (gitops-activate
+  already has it). Check `gitops-privilege` asserts it (RED on main, GREEN
+  here); the built unit carries X-RestartIfChanged=false.
 
-## Alert email banner (issue #116, !129, CI green, not merged)
+## Merged 2026-12-24 (deployed by GitOps at 00:25 UTC, see above)
 
-- `scripts/notify.sh` sends multipart/alternative: the unchanged plain text
-  plus an HTML banner (severity stripe/pill from the first line, host
-  wordmark, readable local time, the message, a fastfetch panel with the
-  NixOS logo). fastfetch: `--config none` (the operator's config uses "→"
-  separators), 8 s timeout, uname/uptime fallback. Self-contained (inlined
-  by shared/notify.nix).
-- Fixed on the way: `html_escape` with bash 5.2 patsub_replacement (a bare
-  & in the replacement is the match, so "&lt;" became "<lt;"); TZ without
-  TZDIR gave UTC labelled "Africa" — notify.sh now defaults TZDIR to
-  /etc/zoneinfo.
-- Tests: `tests/notify-banner.sh` (21 cases; Python's email parser checks
-  the MIME layout; RED 15/20 before, GREEN), check `notify-banner`;
-  `notify-recipient` still 6/6. Rendered with headless Chrome (critical,
-  recovered, warning variants) and one real test mail sent to
-  itsivali@outlook.com ("Test from #116", Resend 250). Outlook desktop
-  rendering not verified by me.
-
-## Runner alerts (issue #115, !128, CI green, not merged)
-
-- The "repository offline" alerts: GitLab was reachable; the API answered
-  401 because the host token in secrets/gitlab.yaml is expired. Health said
-  "Cannot access repository", reconcile mailed "Repo: inaccessible" — twice
-  per failing run, plus a full report after every successful run (12 runs /
-  ~24 mails in two days).
-- `scripts/lib/gitlab-api.sh`: `gitlab_api_code` (token as a header on
-  stdin, never on curl's argv) and `gitlab_api_reason` (401/403 rejected
-  token, 000 unreachable, 404 not found, 5xx server error).
-- Reconcile mails once per new or changed failure, a reminder every 24 h,
-  one "recovered" mail; successful runs are silent. It runs the packaged
-  notify.sh from its own directory (it ran /home/ivali/…/scripts/notify.sh
-  as root). Both scripts are packaged as the whole scripts/ directory.
-- Tests: `tests/gitlab-api.sh` (13), `tests/gitlab-runner-reconcile.sh`
-  (13), 4 new cases in `tests/gitlab-runner-health.sh`; all RED first,
-  GREEN; checks `gitlab-api`, `gitlab-runner-reconcile`,
-  `gitlab-runner-health`. Live: health on prague now reports "GitLab
-  reachable" and "GitLab rejected the API token (HTTP 401)…".
-- The alerts stop for good only when the operator replaces the token.
+- !127 #114 health false negatives; !128 #115 runner alerts (named cause,
+  mail on state change, packaged notify, token off argv); !129 #116 HTML
+  alert banner; !131 #118 new gitlab host token (valid until 2027-01-23,
+  all scopes; verified with GitLab); !130 #117 gitlab-token-replace.sh and
+  gitlab-token-rotate.sh --now (token never on a command line).
 
 ## Finding 10 (2026-12-23, not fixed): token written into a clone URL
 
@@ -96,28 +53,6 @@ missing, root clones it with `https://oauth2:<token>@gitlab.com/…`, which
 stores the token in plain text in that checkout's .git/config, and writes
 into the reconciler's checkout (another domain's state). Fix: never
 create /var/lib/gitops from reconcile; report it missing instead.
-
-## API MR 1b (issue #114, !127, CI green, not merged): health false negatives
-
-- `internal/operations/health.go`: command execution and name resolution
-  are injectable (`run`, `lookupHost`; tests stub them).
-- network: any HTTP answer (2xx/3xx) is connectivity (https://1.1.1.1
-  answers 301; the old check required 200).
-- tailscale: `tailscale status --json` BackendState (Running → connected,
-  NeedsLogin → needs login, else the state); the old check grepped text for
-  words it never contains.
-- dns: Go resolver instead of the `host` binary (absent from service PATHs).
-- units with LoadState not-found are omitted (not configured here).
-- Tests: `internal/operations/health_test.go` (7 tests; the 4 bug cases RED
-  after a behaviour-preserving seam refactor, all GREEN). Live via the
-  branch's `ivali api`: network/tailscale/dns ok, operations-web-ui and
-  grafana-server omitted; the only failure, systemd "degraded", is true
-  (gitlab-runner-health/reconcile failed on the expired token).
-
-Next after this: alert accuracy and fatigue (runner reconcile mails twice
-per run and after every successful run; an expired token reads "Repo:
-inaccessible"), then the HTML alert-email banner (operator request
-2026-12-23: prague, fastfetch-style).
 
 ## Control-plane API v1 — plan and status
 
@@ -295,10 +230,11 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge !127, !128, !129 and #117 in that order after CI; then finding 10. The operator replaces the expired token (finding
-1, PAT with `api` scope, `sops secrets/gitlab.yaml`). Then finding 4 (slow boot), and the control-plane roadmap (operator
-decisions 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`, a
-Nix-built frontend bundle, API v1 + SSE, durable job records).
+Merge #119 (activation deadlock). Verify the 00:25 UTC deploy settled
+(gitops-reconciler result, `systemctl --failed`, gitlab-runner-health
+green, one "recovered" mail). Then finding 10 (token in a clone URL), then
+the control-plane roadmap (API MR 2: durable jobs; operator decisions
+2026-12-23: GUI embedded in the `ivali` binary with `go:embed`).
 
 ## Relevant documents
 

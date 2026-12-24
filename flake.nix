@@ -646,6 +646,53 @@
               touch $out
             '';
 
+        # Operator identity (issue #123): the API reads a manifest of named
+        # operators (name, role, token file); the manifest holds no secrets,
+        # each token is its own SOPS secret readable only by the service
+        # user, and the single shared token variables are gone. Evaluated
+        # with webUI enabled and a second, viewer operator.
+        api-operators =
+          let
+            on = (nixosConfigurations.prague.extendModules {
+              modules = [{
+                ivali.services.webUI = {
+                  enable = true;
+                  tailscaleServe = false;
+                  operators.ci = { role = "viewer"; tokenSecret = "api_token_ci"; };
+                };
+              }];
+            }).config;
+            svc = on.systemd.services.operations-web-ui;
+            env = svc.environment;
+            manifest = env.IVALI_API_OPERATORS_FILE or "";
+            secret = n: on.sops.secrets.${n} or null;
+            failures =
+              lib.optional (manifest == "") "IVALI_API_OPERATORS_FILE is not set"
+              ++ lib.concatMap
+                (n:
+                  let sec = secret n; in
+                  lib.optional (sec == null || sec.owner != "ivali" || sec.mode != "0400")
+                    "secret ${n} is not 0400 owned by the service user")
+                [ "api_token" "api_token_ci" ]
+              ++ lib.optional (env ? IVALI_API_TOKEN_FILE || env ? IVALI_API_TOKEN) "the single shared API token is still configured"
+              ++ lib.optional (!(env ? IVALI_API_HMAC_FILE)) "the HMAC signing secret is no longer configured";
+          in
+          if failures != [ ] then
+            throw "api-operators: ${builtins.concatStringsSep "; " failures}"
+          else
+          # The manifest's content, checked when built (no import from
+          # derivation at evaluation).
+            pkgs.runCommand "api-operators" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              m=${manifest}
+              jq -e 'length == 2 and all(.[]; keys == ["name", "role", "token_file"])' "$m" >/dev/null ||
+                { echo "manifest entries are not exactly {name, role, token_file}:"; cat "$m"; exit 1; }
+              jq -e --arg f ${(secret "api_token").path} '.[] | select(.name == "ivali" and .role == "admin" and .token_file == $f)' "$m" >/dev/null ||
+                { echo "ivali is not admin with the api_token secret"; exit 1; }
+              jq -e --arg f ${(secret "api_token_ci").path} '.[] | select(.name == "ci" and .role == "viewer" and .token_file == $f)' "$m" >/dev/null ||
+                { echo "ci is not a viewer with its own secret"; exit 1; }
+              touch $out
+            '';
+
         # The reconciler's origin is GITOPS_REPO; a token-bearing URL left by
         # an old clone is replaced and never logged (#120).
         gitops-remote =

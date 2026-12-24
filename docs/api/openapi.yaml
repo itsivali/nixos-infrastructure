@@ -14,9 +14,17 @@ info:
       Internal errors never include the underlying error text; look the
       request ID up in the server log.
     * Authentication: `Authorization: Bearer <token>` on every route except
-      `/api/v1/health`. Mutating (POST) routes also need the HMAC signature
-      v2 headers (X-Request-Timestamp, X-Request-Nonce, X-Request-Signature)
-      described in `ivali api --help`.
+      `/api/v1/health`. Each token belongs to a named operator (issue #123).
+      Mutating (POST) routes also need the HMAC signature v2 headers
+      (X-Request-Timestamp, X-Request-Nonce, X-Request-Signature) described
+      in `ivali api --help`.
+    * Authorization: each operation's minimum role is `x-ivali-role`.
+      `viewer` reads state, jobs and events; `operator` also restarts
+      allowlisted services and reads the audit log; `admin` also deploys and
+      rolls back. Below the minimum: 403 `forbidden`, audited, nothing
+      started. The operator's name is the `actor` of the jobs, audit entries
+      and deployment records it causes, and of `job.updated` events
+      (metadata `actor`). `GET /api/v1/me` returns the caller.
     * Mutations run as durable background jobs (issue #121): the POST
       answers 202 with the job and `Location: /api/v1/jobs/{id}`. One
       operation at a time (409 `conflict`). A job left running when the API
@@ -37,6 +45,7 @@ security:
 paths:
   /api/v1/health:
     get:
+      x-ivali-role: none
       summary: Overall host health
       security: []
       responses:
@@ -49,8 +58,25 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  /api/v1/me:
+    get:
+      x-ivali-role: viewer
+      summary: The calling operator (name and role)
+      description: Lets a client show only what the caller may do; the server enforces every route regardless.
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityEnvelope"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   /api/v1/status:
     get:
+      x-ivali-role: viewer
       summary: Current deployment state
       responses:
         "200":
@@ -65,6 +91,7 @@ paths:
 
   /api/v1/drift:
     get:
+      x-ivali-role: viewer
       summary: Desired (Git) versus deployed state
       responses:
         "200":
@@ -79,6 +106,7 @@ paths:
 
   /api/v1/deployments:
     get:
+      x-ivali-role: viewer
       summary: Recent deployments (newest first, up to 20)
       responses:
         "200":
@@ -92,6 +120,7 @@ paths:
         "500": { $ref: "#/components/responses/Internal" }
 
     post:
+      x-ivali-role: admin
       summary: Deploy the GitOps branch head (background job)
       description: Starts the GitOps reconciler and follows that run to its end. A commit cannot be chosen; under GitOps a commit is deployed by merging it.
       requestBody:
@@ -103,12 +132,14 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/rollbacks:
     post:
+      x-ivali-role: admin
       summary: Roll back to a previous system generation (background job)
       requestBody:
         required: false
@@ -126,6 +157,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
@@ -133,6 +165,7 @@ paths:
 
   /api/v1/services/{unit}/restart:
     post:
+      x-ivali-role: operator
       summary: Restart an allowlisted systemd unit (background job)
       parameters:
         - name: unit
@@ -144,6 +177,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
@@ -151,6 +185,7 @@ paths:
 
   /api/v1/jobs:
     get:
+      x-ivali-role: viewer
       summary: Background jobs, newest first
       parameters:
         - name: limit
@@ -170,6 +205,7 @@ paths:
 
   /api/v1/jobs/{id}:
     get:
+      x-ivali-role: viewer
       summary: One background job
       parameters:
         - name: id
@@ -194,6 +230,7 @@ paths:
 
   /api/v1/events:
     get:
+      x-ivali-role: viewer
       summary: Live job progress and deploy logs (Server-Sent Events)
       description: |
         A `text/event-stream` (issue #122). Each event has `id: <seq>`,
@@ -232,6 +269,7 @@ paths:
 
   /api/v1/generations:
     get:
+      x-ivali-role: viewer
       summary: NixOS system generations
       responses:
         "200":
@@ -246,6 +284,7 @@ paths:
 
   /api/v1/services:
     get:
+      x-ivali-role: viewer
       summary: Managed systemd units and their state
       responses:
         "200":
@@ -260,6 +299,7 @@ paths:
 
   /api/v1/audit:
     get:
+      x-ivali-role: operator
       summary: Audit log (newest first)
       parameters:
         - name: limit
@@ -279,6 +319,7 @@ paths:
                 $ref: "#/components/schemas/AuditListEnvelope"
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
 
@@ -301,6 +342,11 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     Unauthorized:
       description: Missing or invalid credentials.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: The caller's role is below the operation's minimum (x-ivali-role); audited, nothing started.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -427,6 +473,18 @@ components:
         message: { type: string }
         metadata: { type: object, additionalProperties: { type: string } }
 
+    Identity:
+      type: object
+      required: [name, role]
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9_-]{0,31}$" }
+        role: { type: string, enum: [viewer, operator, admin] }
+    IdentityEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: "#/components/schemas/Identity" }
+        meta: { $ref: "#/components/schemas/Meta" }
     JobEnvelope:
       type: object
       required: [data, meta]

@@ -233,9 +233,9 @@ func TestAPIServerLoggingMiddleware(t *testing.T) {
 
 func TestRequireAuth_MissingToken(t *testing.T) {
 	server := &Server{
-		apiToken: "test-secret-token",
-		audit:    &mockAuditLogger{},
-		health:   &mockHealthService{},
+		operators: []Operator{{Name: "test", Role: RoleAdmin, Token: "test-secret-token"}},
+		audit:     &mockAuditLogger{},
+		health:    &mockHealthService{},
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
@@ -261,9 +261,9 @@ func TestRequireAuth_MissingToken(t *testing.T) {
 
 func TestRequireAuth_InvalidFormat(t *testing.T) {
 	server := &Server{
-		apiToken: "test-secret-token",
-		audit:    &mockAuditLogger{},
-		health:   &mockHealthService{},
+		operators: []Operator{{Name: "test", Role: RoleAdmin, Token: "test-secret-token"}},
+		audit:     &mockAuditLogger{},
+		health:    &mockHealthService{},
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
@@ -279,9 +279,9 @@ func TestRequireAuth_InvalidFormat(t *testing.T) {
 
 func TestRequireAuth_WrongToken(t *testing.T) {
 	server := &Server{
-		apiToken: "test-secret-token",
-		audit:    &mockAuditLogger{},
-		health:   &mockHealthService{},
+		operators: []Operator{{Name: "test", Role: RoleAdmin, Token: "test-secret-token"}},
+		audit:     &mockAuditLogger{},
+		health:    &mockHealthService{},
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
@@ -297,7 +297,7 @@ func TestRequireAuth_WrongToken(t *testing.T) {
 
 func TestRequireAuth_ValidToken(t *testing.T) {
 	server := &Server{
-		apiToken:   "test-secret-token",
+		operators:  []Operator{{Name: "test", Role: RoleAdmin, Token: "test-secret-token"}},
 		audit:      &mockAuditLogger{},
 		deployment: &mockDeploymentService{},
 	}
@@ -315,10 +315,13 @@ func TestRequireAuth_ValidToken(t *testing.T) {
 
 func TestRequireAuth_SecondaryToken(t *testing.T) {
 	server := &Server{
-		apiToken:       "primary-token",
-		secondaryToken: "secondary-token",
-		audit:          &mockAuditLogger{},
-		deployment:     &mockDeploymentService{},
+		// Rotation grace period: one operator, two tokens.
+		operators: []Operator{
+			{Name: "ivali", Role: RoleAdmin, Token: "primary-token"},
+			{Name: "ivali", Role: RoleAdmin, Token: "secondary-token"},
+		},
+		audit:      &mockAuditLogger{},
+		deployment: &mockDeploymentService{},
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
@@ -334,7 +337,6 @@ func TestRequireAuth_SecondaryToken(t *testing.T) {
 
 func TestRequireAuth_EmptyTokenInsecure(t *testing.T) {
 	server := &Server{
-		apiToken:   "",
 		insecure:   true,
 		audit:      &mockAuditLogger{},
 		deployment: &mockDeploymentService{},
@@ -352,9 +354,9 @@ func TestRequireAuth_EmptyTokenInsecure(t *testing.T) {
 
 func TestRequireAuth_HealthEndpointSkipsAuth(t *testing.T) {
 	server := &Server{
-		apiToken: "test-secret-token",
-		audit:    &mockAuditLogger{},
-		health:   &mockHealthService{},
+		operators: []Operator{{Name: "test", Role: RoleAdmin, Token: "test-secret-token"}},
+		audit:     &mockAuditLogger{},
+		health:    &mockHealthService{},
 	}
 
 	// Health endpoint is not wrapped with requireAuth
@@ -370,7 +372,6 @@ func TestRequireAuth_HealthEndpointSkipsAuth(t *testing.T) {
 
 func TestServer_StartRequiresToken(t *testing.T) {
 	server := &Server{
-		apiToken: "",
 		insecure: false,
 		repoDir:  "/tmp",
 	}
@@ -743,7 +744,7 @@ func TestVerifyRequestSignature_NoHMACConfigured(t *testing.T) {
 
 func TestRequireAuth_RequiresSignatureOnMutatingEndpoint(t *testing.T) {
 	s := &Server{
-		apiToken:   "test-token",
+		operators:  []Operator{{Name: "test", Role: RoleAdmin, Token: "test-token"}},
 		hmacSecret: testHMACSecret,
 		deployment: &mockDeploymentService{},
 	}
@@ -780,7 +781,7 @@ func TestRequireAuth_RequiresSignatureOnMutatingEndpoint(t *testing.T) {
 
 func TestRequireAuth_GETDoesNotNeedSignature(t *testing.T) {
 	s := &Server{
-		apiToken:   "test-token",
+		operators:  []Operator{{Name: "test", Role: RoleAdmin, Token: "test-token"}},
 		hmacSecret: testHMACSecret,
 		deployment: &mockDeploymentService{},
 	}

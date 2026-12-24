@@ -53,7 +53,7 @@ func (s *Server) publishJob(j jobs.Job) {
 	case jobs.Interrupted:
 		sev = events.SeverityWarn
 	}
-	meta := map[string]string{"job": j.ID, "kind": j.Kind, "state": string(j.State)}
+	meta := map[string]string{"job": j.ID, "kind": j.Kind, "state": string(j.State), "actor": j.Actor}
 	if j.Error != "" {
 		meta["error"] = truncate(j.Error, 300)
 	}

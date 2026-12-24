@@ -35,28 +35,30 @@ const v1Prefix = "/api/v1"
 type v1Route struct {
 	Method string
 	Path   string
-	Auth   bool
+	// Role is the minimum caller role (issue #123); RoleNone is public.
+	Role   Role
 	Handle func(s *Server, w http.ResponseWriter, r *http.Request)
 }
 
 var v1Routes = []v1Route{
-	{http.MethodGet, v1Prefix + "/health", false, (*Server).v1Health},
-	{http.MethodGet, v1Prefix + "/status", true, (*Server).v1Status},
-	{http.MethodGet, v1Prefix + "/drift", true, (*Server).v1Drift},
-	{http.MethodGet, v1Prefix + "/deployments", true, (*Server).v1Deployments},
-	{http.MethodGet, v1Prefix + "/generations", true, (*Server).v1Generations},
-	{http.MethodGet, v1Prefix + "/services", true, (*Server).v1Services},
-	{http.MethodGet, v1Prefix + "/audit", true, (*Server).v1Audit},
+	{http.MethodGet, v1Prefix + "/health", RoleNone, (*Server).v1Health},
+	{http.MethodGet, v1Prefix + "/me", RoleViewer, (*Server).v1Me},
+	{http.MethodGet, v1Prefix + "/status", RoleViewer, (*Server).v1Status},
+	{http.MethodGet, v1Prefix + "/drift", RoleViewer, (*Server).v1Drift},
+	{http.MethodGet, v1Prefix + "/deployments", RoleViewer, (*Server).v1Deployments},
+	{http.MethodGet, v1Prefix + "/generations", RoleViewer, (*Server).v1Generations},
+	{http.MethodGet, v1Prefix + "/services", RoleViewer, (*Server).v1Services},
+	{http.MethodGet, v1Prefix + "/audit", RoleOperator, (*Server).v1Audit},
 
 	// Mutations: background jobs (v1_jobs.go); signature v2 required.
-	{http.MethodPost, v1Prefix + "/deployments", true, (*Server).v1DeployCreate},
-	{http.MethodPost, v1Prefix + "/rollbacks", true, (*Server).v1RollbackCreate},
-	{http.MethodPost, v1Prefix + "/services/{unit}/restart", true, (*Server).v1ServiceRestart},
-	{http.MethodGet, v1Prefix + "/jobs", true, (*Server).v1JobsList},
-	{http.MethodGet, v1Prefix + "/jobs/{id}", true, (*Server).v1JobGet},
+	{http.MethodPost, v1Prefix + "/deployments", RoleAdmin, (*Server).v1DeployCreate},
+	{http.MethodPost, v1Prefix + "/rollbacks", RoleAdmin, (*Server).v1RollbackCreate},
+	{http.MethodPost, v1Prefix + "/services/{unit}/restart", RoleOperator, (*Server).v1ServiceRestart},
+	{http.MethodGet, v1Prefix + "/jobs", RoleViewer, (*Server).v1JobsList},
+	{http.MethodGet, v1Prefix + "/jobs/{id}", RoleViewer, (*Server).v1JobGet},
 
 	// Live job progress and deploy logs (Server-Sent Events, v1_events.go).
-	{http.MethodGet, v1Prefix + "/events", true, (*Server).v1Events},
+	{http.MethodGet, v1Prefix + "/events", RoleViewer, (*Server).v1Events},
 }
 
 // routeMatches reports whether path fits a route pattern, where a {name}
@@ -84,8 +86,8 @@ func routeMatches(pattern, path string) bool {
 func (s *Server) registerV1(mux *http.ServeMux) {
 	for _, rt := range v1Routes {
 		h := func(w http.ResponseWriter, r *http.Request) { rt.Handle(s, w, r) }
-		if rt.Auth {
-			h = s.requireAuth(h)
+		if rt.Role > RoleNone {
+			h = s.requireAuth(s.requireRole(rt.Role, h))
 		}
 		mux.HandleFunc(rt.Method+" "+rt.Path, h)
 	}

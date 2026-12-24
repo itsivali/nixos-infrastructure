@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,9 +27,15 @@ for health, deployments, services, drift detection, and audit.
 This server is intended to be run as a systemd service and accessed
 via Tailscale Serve.
 
-Authentication is required by default. Set the API token via:
-  - IVALI_API_TOKEN environment variable
-  - SOPS secret at /run/secrets/api_token
+Authentication is required by default. Every caller is a named operator
+with a role (viewer, operator, admin) and its own bearer token, listed in
+IVALI_API_OPERATORS_FILE: a JSON array of {"name", "role", "token_file"}
+(services/web-ui writes it from ivali.services.webUI.operators; each
+token_file is a SOPS secret). Tokens must be at least 32 characters and
+distinct. viewer reads state, jobs and events; operator also restarts
+allowlisted services and reads the audit log; admin also deploys and rolls
+back. A call below its route's role is refused (403) and audited. GET
+/api/v1/me returns the caller.
 
 Mutating endpoints additionally require HMAC-SHA256 request signing
 (contract v2): sign "<METHOD>\n<path>\n<unix-ts>\n<nonce>\n<hex sha256(body)>"
@@ -45,37 +53,22 @@ Deploys, rollbacks and service restarts run as durable background jobs
 were removed. Privileged steps go through polkit (start the reconciler,
 restart allowlisted units) and the gitops-activate boundary, never sudo.
 
-Use --insecure to disable authentication (development only).`,
+Use --insecure to disable authentication (development only); every caller
+is then "insecure" with the admin role.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repoDir, err := apiRepoDir(a.RootDir, os.Getenv("REPO_DIR"))
 			if err != nil {
 				return err
 			}
 
-			// Read API token from environment or SOPS secret
-			apiToken := os.Getenv("IVALI_API_TOKEN")
-			if apiToken == "" {
-				// Try reading from token file (SOPS secret path)
-				// #nosec G703 -- path is operator-configured SOPS secret file,
-				// not attacker-controlled user input.
-				if tokenFile := os.Getenv("IVALI_API_TOKEN_FILE"); tokenFile != "" {
-					if data, err := os.ReadFile(tokenFile); err == nil {
-						apiToken = string(data)
-						// Trim trailing newline common in SOPS-generated files
-						if len(apiToken) > 0 && apiToken[len(apiToken)-1] == '\n' {
-							apiToken = apiToken[:len(apiToken)-1]
-						}
-					}
-				}
-			}
-			if apiToken == "" {
-				// Try reading from default SOPS secret path
-				// #nosec G703 -- fixed well-known secret path.
-				if data, err := os.ReadFile("/run/secrets/api_token"); err == nil {
-					apiToken = string(data)
-					if len(apiToken) > 0 && apiToken[len(apiToken)-1] == '\n' {
-						apiToken = apiToken[:len(apiToken)-1]
-					}
+			// Operators (issue #123): IVALI_API_OPERATORS_FILE, written by
+			// services/web-ui, names each operator, its role and its token's
+			// SOPS secret file.
+			var operators []api.Operator
+			if manifest := os.Getenv("IVALI_API_OPERATORS_FILE"); manifest != "" {
+				operators, err = loadOperators(manifest)
+				if err != nil {
+					return err
 				}
 			}
 
@@ -107,7 +100,7 @@ Use --insecure to disable authentication (development only).`,
 			cfg := api.Config{
 				Addr:       addr,
 				RepoDir:    repoDir,
-				APIToken:   apiToken,
+				Operators:  operators,
 				HMACSecret: hmacSecret,
 				Insecure:   insecure,
 				// Set by services/web-ui (issue #121): where job records live
@@ -168,4 +161,44 @@ func parseUnitList(s string) []string {
 		}
 	}
 	return units
+}
+
+// operatorEntry is one line of the operator manifest.
+type operatorEntry struct {
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	TokenFile string `json:"token_file"`
+}
+
+// loadOperators reads the operator manifest and each operator's token file
+// (trailing newline removed). Errors name the operator or file, never a
+// token. The API validates the set itself when it starts.
+func loadOperators(manifest string) ([]api.Operator, error) {
+	raw, err := os.ReadFile(manifest) // #nosec G304 G703 -- operator-configured path from the unit environment, not request input
+	if err != nil {
+		return nil, fmt.Errorf("read operator manifest: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var entries []operatorEntry
+	if err := dec.Decode(&entries); err != nil {
+		return nil, fmt.Errorf("parse operator manifest %s: %w", manifest, err)
+	}
+	ops := make([]api.Operator, 0, len(entries))
+	for _, e := range entries {
+		role, err := api.ParseRole(e.Role)
+		if err != nil {
+			return nil, fmt.Errorf("operator %q: %w", e.Name, err)
+		}
+		tok, err := os.ReadFile(e.TokenFile) // #nosec G304 G703 -- SOPS secret path from the operator manifest, not request input
+		if err != nil {
+			return nil, fmt.Errorf("operator %q: read token file: %w", e.Name, err)
+		}
+		token := strings.TrimRight(string(tok), "\r\n")
+		if token == "" {
+			return nil, fmt.Errorf("operator %q: token file %s is empty", e.Name, e.TokenFile)
+		}
+		ops = append(ops, api.Operator{Name: e.Name, Role: role, Token: token})
+	}
+	return ops, nil
 }

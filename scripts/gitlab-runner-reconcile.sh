@@ -193,13 +193,13 @@ if [[ -d "$WORKTREE" ]]; then
     append_report "  ⚠️ Worktree: missing flake.nix"
   fi
 else
-  log "  ⚠ Worktree missing — creating"
-  mkdir -p "$WORKTREE"
-  CLONE_URL="$SERVER/willisivali/nixos-infrastructure.git"
-  if [[ -n "${GITLAB_TOKEN:-}" ]]; then
-    CLONE_URL="https://oauth2:${GITLAB_TOKEN}@gitlab.com/willisivali/nixos-infrastructure.git"
-  fi
-  run_step "Clone repository" git clone "$CLONE_URL" "$WORKTREE"
+  # The checkout belongs to the GitOps reconciler (it clones over SSH with
+  # the deploy key). This used to create it by cloning
+  # https://oauth2:<token>@gitlab.com/…, which stored the token in plain text
+  # in .git/config and could quote it in the report mail (issue #120).
+  log "  ✗ GitOps checkout missing: ${WORKTREE} (owned by gitops-reconciler; not recreated here)"
+  FAILURES=$((FAILURES + 1))
+  append_report "  ❌ Worktree: GitOps checkout missing (${WORKTREE}); gitops-reconciler recreates it"
 fi
 
 ##############################################################################

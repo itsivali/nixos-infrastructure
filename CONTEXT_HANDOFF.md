@@ -18,9 +18,35 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #126): the API unit could not start
+## In progress — this branch (issue #127): the API could not exec under its AppArmor profile
 
-`bugfix/api-unit-fails-to-start-required-readwritepaths-th`
+`bugfix/api-unit-cannot-exec-under-its-apparmor-profile-wi`
+
+- !139 (#126) deployed 2026-12-24 22:17 (+03:00): the namespace error is
+  gone; the unit then died at once: `coreutils/bin/env: Operation not
+  permitted` (126). Under NoNewPrivileges AppArmor refuses every exec
+  transition, and the ivali-api profile runs every tool it needs
+  (systemctl, journalctl, git, nix, rollback.sh, here env) through `ux`.
+  The profile can never have worked in this unit. Reproduced exactly:
+  `setpriv --no-new-privs aa-exec -p ivali-api -- sh -c env…` fails; either
+  alone works. (My #126 test ran aa-exec without NNP, so it missed this.)
+- Operator decision 2026-12-24: detach the profile. The unit keeps
+  NoNewPrivileges and the systemd sandbox; `InaccessiblePaths=-~/.ssh
+  -~/.gnupg` keeps the profile's one protection beyond them. Nothing
+  enforced before is lost (the unit never ran). Rejected: dropping
+  NoNewPrivileges (ivali has NOPASSWD sudo for nixos-rebuild). Follow-up:
+  an ix-based profile, tested under NNP.
+- Check `api-on-prague`: the API cannot read ~/.ssh or ~/.gnupg (RED), and
+  at build a unit with NNP must not be attached to a profile with
+  ux/px/cx rules (the current profile matches 3 such lines, so it would
+  fail). The "confined by ivali-api" assertion is replaced by these, per
+  the decision.
+- Verified on prague: the deployed binary in a transient user unit with
+  NoNewPrivileges=yes, the unit's SystemCallFilter and
+  RestrictAddressFamilies: starts, /api/v1/health 200 (its checks exec
+  systemctl and tailscale), unauthenticated /status 401.
+
+## Issue #126 (!139, merged and deployed 2026-12-24): ReadWritePaths
 
 - !138 deployed by GitOps 2026-12-24 21:48 (+03:00), `switch`, generation
   32, now running. switch-to-configuration exited 4: operations-web-ui
@@ -45,8 +71,8 @@ goes in sequential MRs through `ivali flow`.
   validation (so api_token is ≥ 32 characters), creates its job directory
   and serves /health 200. Not covered by that run: writing
   /var/lib/ivali-api (created by systemd at start).
-- Still open: tailnet HTTPS certificates (CertDomains empty) for
-  tailscale-serve-web-ui.
+- Tailnet HTTPS certificates enabled by the operator 2026-12-24
+  (CertDomains = prague.codlet-trench.ts.net).
 
 ## API MR 5 (issue #125, !138, merged 2026-12-24): the API on prague behind Tailscale
 
@@ -455,11 +481,11 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Push #126 and merge it (prague retries the failing deploy every timer run
-until then). After its deploy: `systemctl status operations-web-ui
-tailscale-serve-web-ui`; operator enables tailnet HTTPS certificates;
-`curl https://prague.codlet-trench.ts.net/api/v1/health` from a tailnet
-device. Verify finding 12 (polkit) at runtime. Then API MR 6: the GUI.
+Merge #127 (prague retries the failing deploy every timer run until
+then). After its deploy: `systemctl status operations-web-ui
+tailscale-serve-web-ui`; `curl https://prague.codlet-trench.ts.net/api/v1/health`
+(tailnet HTTPS is enabled, CertDomains = prague.codlet-trench.ts.net).
+Verify finding 12 (polkit) at runtime. Then API MR 6: the GUI.
 
 ## Relevant documents
 

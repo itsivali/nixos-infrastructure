@@ -35,8 +35,10 @@ let
   gitops = config.fleet.gitops;
 
   rotateScript =
+    # Whole scripts/ directory: it sources lib/gitlab-token.sh and runs the
+    # notify.sh beside it (issue #117).
     if builtins.pathExists ../scripts/gitlab-token-rotate.sh then
-      ../scripts/gitlab-token-rotate.sh
+      "${../scripts}/gitlab-token-rotate.sh"
     else
       throw ''
         Missing script:

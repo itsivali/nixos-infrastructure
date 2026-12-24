@@ -22,6 +22,19 @@
 #
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/gitlab-token.sh
+source "${SCRIPT_DIR}/lib/gitlab-token.sh"
+
+# --now: rotate even when more than DROP_DAYS_BEFORE days remain (issue #117).
+ROTATE_NOW="${ROTATE_NOW:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --now) ROTATE_NOW=1 ;;
+    *) echo "gitlab-token-rotate: unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+
 ###############################################################################
 # Configuration (overridable via environment for testing)
 ###############################################################################
@@ -41,7 +54,8 @@ WORKTREE="${WORKTREE:-${STATE_DIRECTORY:-}}"
 WORKTREE="${WORKTREE%%:*}"
 WORKTREE="${WORKTREE:-/var/lib/gitlab-token-rotate}"
 
-NOTIFY_SCRIPT="${NOTIFY_SCRIPT:-/var/lib/gitops/scripts/notify.sh}"
+# The packaged notify.sh beside this script, not the reconciler's checkout.
+NOTIFY_SCRIPT="${NOTIFY_SCRIPT:-${SCRIPT_DIR}/notify.sh}"
 
 notify() {
   local msg="$1"
@@ -92,13 +106,11 @@ fi
 TOKEN="$(cat "$TOKEN_FILE")"
 [[ -n "$TOKEN" ]] || die "host token file is empty: $TOKEN_FILE"
 
+# The token goes to curl on stdin, never on its command line.
 api() {
   local method="$1" path="$2"
   shift 2
-  curl -fsS -X "$method" \
-    -H "PRIVATE-TOKEN: ${TOKEN}" \
-    "$@" \
-    "${API_BASE}${path}"
+  gitlab_token_api "$TOKEN" "$method" "${API_BASE}${path}" "$@"
 }
 
 ###############################################################################
@@ -116,7 +128,7 @@ DAYS_LEFT=$(( (EXP_EPOCH - NOW_EPOCH) / 86400 ))
 
 echo "gitlab-token-rotate: token id=${TOKEN_ID} expires=${EXPIRES_AT} (${DAYS_LEFT}d left)"
 
-if (( DAYS_LEFT > DROP_DAYS_BEFORE )); then
+if (( DAYS_LEFT > DROP_DAYS_BEFORE )) && [[ "$ROTATE_NOW" != "1" ]]; then
   echo "gitlab-token-rotate: more than ${DROP_DAYS_BEFORE}d remain; nothing to do"
   exit 0
 fi
@@ -154,21 +166,10 @@ git -C "$WORKTREE" checkout --quiet -B "$BRANCH" "origin/${BRANCH}" || die "git 
 SOPS_FILE="${WORKTREE}/${SOPS_FILE_REL}"
 [[ -f "$SOPS_FILE" ]] || die "sops file not found: $SOPS_FILE"
 
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
-
-if ! SOPS_AGE_KEY_FILE="$AGE_KEY" sops --decrypt --output-type json "$SOPS_FILE" > "${TMP_DIR}/plain.json"; then
-  die "sops decrypt failed"
-fi
-jq --arg t "$NEW_TOKEN" '.gitlab_token = $t' "${TMP_DIR}/plain.json" > "${TMP_DIR}/new.json"
-
-if ! SOPS_AGE_KEY_FILE="$AGE_KEY" sops --encrypt \
-  --input-type json --output-type yaml \
-  --filename-override "$SOPS_FILE" \
-  "${TMP_DIR}/new.json" > "${TMP_DIR}/gitlab.yaml"; then
-  die "sops re-encrypt failed"
-fi
-mv "${TMP_DIR}/gitlab.yaml" "$SOPS_FILE"
+# Decrypt, set gitlab_token, re-encrypt with the worktree's .sops.yaml; the
+# new token never goes on a command line (lib/gitlab-token.sh).
+SOPS_AGE_KEY_FILE="$AGE_KEY" sops_set_gitlab_token "$SOPS_FILE" "$NEW_TOKEN" ||
+  die "sops re-encrypt failed (new token NOT persisted; runtime token already rotated)"
 
 git -C "$WORKTREE" add "$SOPS_FILE_REL"
 if git -C "$WORKTREE" diff --cached --quiet; then

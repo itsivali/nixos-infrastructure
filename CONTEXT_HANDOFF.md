@@ -18,9 +18,52 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #120): token in clone URLs (finding 10)
+## In progress — this branch (issue #121): API MR 2, durable jobs
 
-`security/gitlab-runner-reconcile-never-clone-the-gitops-che`
+`feature/api-v1-deployments-rollbacks-and-service-restarts-`
+
+- `internal/jobs`: durable job records (JSON per job, atomic, 0600 in a
+  0700 dir); queued → running → succeeded/failed; on start, queued/running
+  jobs become `interrupted` (outcome unknown), never succeeded; one job at
+  a time (ErrBusy); timeout and panic → failed; IDs validated (no path
+  traversal).
+- API v1: POST /api/v1/deployments, /rollbacks ({"generation"}),
+  /services/{unit}/restart → 202 + Location; GET /api/v1/jobs[/{id}]. Strict
+  bodies (unknown fields → 400), signature v2, 409 `conflict`, 503
+  `unavailable`, audit entry per submission. Wildcard-aware 404/405. Legacy
+  /api/* and its handlers/tests removed; JSON 404 for every unknown path;
+  one error format.
+- No sudo anywhere in the API path. Deploy = blocking `systemctl start
+  gitops-reconciler` (the job follows the reconcile run; fails if it
+  fails); Restart = `systemctl restart`; both authorized by a narrow polkit
+  rule (services/web-ui, between `ivali-api` markers). Rollback keeps the
+  gitops-activate boundary (`-/var/lib/gitops-activate` in ReadWritePaths).
+  `ivali.services.webUI.restartableUnits` is the single source for the API
+  (IVALI_API_RESTARTABLE_UNITS) and the rule; sshd/tailscaled/NetworkManager
+  left out (restarting them over Tailscale can cut off the operator).
+- Tests: internal/jobs (9), internal/api v1 jobs (11), operations Deploy/
+  Restart (4 new/changed), commands parseUnitList; check `api-polkit` runs
+  the generated rule in node (10 cases incl. near misses). OpenAPI validated
+  with openapi-spec-validator. Live (read-only/rejected requests only):
+  jobs list, 404/405, legacy 404, unsigned POST 401 with no job created.
+  A live signed deploy was blocked by the permission system — correctly:
+  my script's busy-check POST could have started a real rollback.
+- 21 legacy handler tests removed with the handlers (v1 tests cover them);
+  32 security/middleware tests kept with every assertion, paths moved to v1.
+
+## Finding 12 (2026-12-24, not changed — operator decision needed)
+
+`security/hardening.nix` polkit rule: `if (subject.isInGroup("wheel"))
+return polkit.Result.YES;` for every action, and `AUTH_ADMIN` for everyone
+else, which also shadows every later rule (the NetworkManager rules never
+run). Any process running as ivali can do any polkit action without a
+password, e.g. start transient units as root over D-Bus. With NOPASSWD
+nixos-rebuild already root-equivalent (kept by operator decision), this may
+be intended; otherwise narrow it (e.g. AUTH_ADMIN_KEEP for wheel). Until
+then the API's narrow rule is shadowed by it (harmless, but untested in
+practice).
+
+## Token in clone URLs (issue #120, !133, merged 2026-12-24)
 
 - gitlab-runner-reconcile no longer creates /var/lib/gitops by cloning
   `https://oauth2:<token>@gitlab.com/…` (token in plain text in
@@ -75,8 +118,8 @@ MR 2, then remove; GUI embedded with go:embed later):
 | MR | Scope |
 |---|---|
 | 1 (done, !126) | v1 contract: read routes under /api/v1, envelope, X-Request-ID, no error leaks, JSON 404/405, docs/api/openapi.yaml checked against the route table |
-| 1b (this branch, #114) | Fix finding 9 (health false negatives) |
-| 2 | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
+| 1b (done, !127) | Fix finding 9 (health false negatives) |
+| 2 (this branch, #121) | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
 | 3 | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
 | 4 | Operator identity + roles, enforced server-side |
 | 5+ | Enable the service on prague behind Tailscale; embedded GUI |
@@ -241,8 +284,8 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge #120. Confirm the deploy of !132 (fae6559) ran without restarting
-gitops-reconciler (no "starting the following units: gitops-reconciler"). Then
+Merge #121 (API MR 2). Operator: decide finding 12 (broad wheel polkit
+rule). Then
 the control-plane roadmap (API MR 2: durable jobs; operator decisions
 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`).
 

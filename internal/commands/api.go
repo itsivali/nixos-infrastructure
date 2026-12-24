@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -39,7 +40,10 @@ secret via:
 
 Routes: /api/v1 is the versioned contract (docs/api/openapi.yaml): JSON
 envelopes, X-Request-ID on every response, internal errors without detail.
-The unversioned /api/* routes remain until v1 has mutating endpoints.
+Deploys, rollbacks and service restarts run as durable background jobs
+(POST → 202, then GET /api/v1/jobs/{id}); the unversioned /api/* routes
+were removed. Privileged steps go through polkit (start the reconciler,
+restart allowlisted units) and the gitops-activate boundary, never sudo.
 
 Use --insecure to disable authentication (development only).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -106,6 +110,10 @@ Use --insecure to disable authentication (development only).`,
 				APIToken:   apiToken,
 				HMACSecret: hmacSecret,
 				Insecure:   insecure,
+				// Set by services/web-ui (issue #121): where job records live
+				// and which units may be restarted (the polkit rule's list).
+				JobsDir:          os.Getenv("IVALI_API_JOBS_DIR"),
+				RestartableUnits: parseUnitList(os.Getenv("IVALI_API_RESTARTABLE_UNITS")),
 			}
 
 			server := api.NewServer(cfg)
@@ -149,4 +157,15 @@ func apiRepoDir(rootDir, envDir string) (string, error) {
 		return "", fmt.Errorf("REPO_DIR %s does not contain flake.nix", dir)
 	}
 	return dir, nil
+}
+
+// parseUnitList splits a comma-separated unit list, dropping blanks.
+func parseUnitList(s string) []string {
+	var units []string
+	for _, u := range strings.Split(s, ",") {
+		if u = strings.TrimSpace(u); u != "" {
+			units = append(units, u)
+		}
+	}
+	return units
 }

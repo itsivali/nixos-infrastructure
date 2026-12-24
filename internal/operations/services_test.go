@@ -2,6 +2,8 @@ package operations
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -150,5 +152,34 @@ func TestServiceStatusStructure(t *testing.T) {
 				t.Errorf("Enabled = %v, want %v", tt.status.Enabled, tt.expected.Enabled)
 			}
 		})
+	}
+}
+
+// Restart runs systemctl without sudo: the API runs with NoNewPrivileges,
+// and a polkit rule lets the operator restart only the allowlisted units
+// (issue #121).
+func TestRestartUsesSystemctlWithoutSudo(t *testing.T) {
+	var got string
+	m := NewServiceManager()
+	m.run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		got = name + " " + strings.Join(args, " ")
+		return nil, nil
+	}
+	if err := m.Restart(context.Background(), "nginx.service"); err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	if want := "/run/current-system/sw/bin/systemctl restart nginx.service"; got != want {
+		t.Errorf("Restart ran %q, want %q", got, want)
+	}
+}
+
+func TestRestartReportsSystemctlOutput(t *testing.T) {
+	m := NewServiceManager()
+	m.run = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("Interactive authentication required."), errors.New("exit status 1")
+	}
+	err := m.Restart(context.Background(), "nginx.service")
+	if err == nil || !strings.Contains(err.Error(), "Interactive authentication required") {
+		t.Errorf("err = %v, want systemctl's message", err)
 	}
 }

@@ -584,7 +584,7 @@
         polkit-rules =
           let
             on = (nixosConfigurations.prague.extendModules {
-              modules = [{ ivali.services.webUI = { enable = true; tailscaleServe = false; }; }];
+              modules = [{ ivali.services.webUI.enable = true; }];
             }).config;
             ruleFile = pkgs.writeText "10-nixos.rules" on.security.polkit.extraConfig;
             testJs = pkgs.writeText "polkit-rules-test.js" ''
@@ -639,6 +639,52 @@
             touch $out
           '';
 
+        # The API on prague (issue #125), as deployed (no extendModules):
+        # enabled, loopback only, reached through Tailscale Serve over HTTPS
+        # (no Funnel, no open port); rollback runs the packaged script, not
+        # the working copy; no scrape of a /metrics route that does not
+        # exist; and the AppArmor profile lets it read its operator tokens
+        # and HMAC secret and write its job records (it would not start
+        # otherwise, and the health gate would roll the deploy back). The
+        # profile is parsed by apparmor_parser.
+        api-on-prague =
+          let
+            c = nixosConfigurations.prague.config;
+            w = c.ivali.services.webUI;
+            svc = c.systemd.services.operations-web-ui or { };
+            env = svc.environment or { };
+            serve = c.ivali.tailscale.serve.services."web-ui" or null;
+            jobs = map (j: j.job_name) c.services.prometheus.scrapeConfigs;
+            profile = c.security.apparmor.policies."ivali-api".path or null;
+            tokenSecrets = lib.mapAttrsToList (_: o: o.tokenSecret) (w.operators or { });
+            failures =
+              lib.optional (!w.enable) "the API is not enabled on prague"
+              ++ lib.optional (w.address != "127.0.0.1") "the API listens on ${w.address}, not loopback"
+              ++ lib.optional w.openFirewall "the API port is opened in the firewall"
+              ++ lib.optional (builtins.elem w.port c.networking.firewall.allowedTCPPorts) "port ${toString w.port} is open"
+              ++ lib.optional (!w.tailscaleServe || serve == null) "the API is not behind Tailscale Serve"
+              ++ lib.optional (serve != null && serve.funnel) "the API is on Tailscale Funnel (public internet)"
+              ++ lib.optional (serve != null && serve.target != "http://127.0.0.1:${toString w.port}") "Serve does not target the loopback API"
+              ++ lib.optional (!(lib.hasPrefix "/nix/store/" (env.IVALI_API_ROLLBACK_SCRIPT or "") && lib.hasSuffix "/rollback.sh" (env.IVALI_API_ROLLBACK_SCRIPT or "")))
+                "IVALI_API_ROLLBACK_SCRIPT is not the packaged rollback.sh"
+              ++ lib.optional (builtins.elem "ivali-api" jobs) "Prometheus scrapes the API, which has no /metrics"
+              ++ lib.optional (profile == null) "no ivali-api AppArmor profile"
+              ++ lib.optional (svc.serviceConfig.AppArmorProfile or null != "ivali-api") "the API unit is not confined by ivali-api"
+              ++ lib.optional (!(lib.all (lib.hasPrefix "api_") tokenSecrets)) "an operator token secret is not named api_* (the profile reads only those)";
+          in
+          if failures != [ ] then
+            throw "api-on-prague: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "api-on-prague" { nativeBuildInputs = [ pkgs.apparmor-parser pkgs.gnugrep ]; } ''
+              p=${profile}
+              for rule in '/run/secrets.d/*/api_* r,' '/var/lib/ivali-api/{,**} rwk,'; do
+                grep -qF -- "$rule" "$p" || { echo "profile lacks: $rule"; exit 1; }
+              done
+              apparmor_parser --skip-kernel-load --skip-cache -I ${pkgs.apparmor-profiles}/etc/apparmor.d "$p" ||
+                { echo "apparmor_parser rejected the ivali-api profile"; exit 1; }
+              touch $out
+            '';
+
         # Runner health against an SSH GitOps remote (issue #104): it used to
         # curl the SSH string and fail every run, triggering reconcile.
         gitlab-runner-health =
@@ -657,7 +703,7 @@
         api-polkit =
           let
             on = (nixosConfigurations.prague.extendModules {
-              modules = [{ ivali.services.webUI = { enable = true; tailscaleServe = false; }; }];
+              modules = [{ ivali.services.webUI.enable = true; }];
             }).config;
             svc = on.systemd.services.operations-web-ui;
             units = on.ivali.services.webUI.restartableUnits;
@@ -723,7 +769,6 @@
               modules = [{
                 ivali.services.webUI = {
                   enable = true;
-                  tailscaleServe = false;
                   operators.ci = { role = "viewer"; tokenSecret = "api_token_ci"; };
                 };
               }];

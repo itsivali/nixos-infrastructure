@@ -149,18 +149,8 @@ in
             scrape_interval = "30s";
           }
         ]
-        ++ lib.optionals (lib.attrByPath [ "ivali" "services" "webUI" "enable" ] false config) [
-          {
-            job_name = "ivali-api";
-            static_configs = [
-              {
-                targets = [ "127.0.0.1:${toString config.ivali.services.webUI.port}" ];
-                labels = { host = hostName; };
-              }
-            ];
-            scrape_interval = "30s";
-          }
-        ]
+        # No ivali-api job: the API serves no /metrics (issue #125); its
+        # health is GET /api/v1/health and the unit's state.
         ++ lib.optionals (config.services.blocky.enable or false) [
           {
             job_name = "blocky";

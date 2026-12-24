@@ -120,6 +120,19 @@ let
       /var/lib/tailscale-metrics/** r,
       /run/deploy.lock rwk,
 
+      # Operator tokens and the HMAC secret (issue #125): sops-nix links
+      # /run/secrets/<name> into /run/secrets.d/<generation>/. Only api_*
+      # (services/web-ui requires operator token secrets to be named so).
+      /run/secrets.d/*/api_* r,
+
+      # Durable job records (StateDirectory ivali-api).
+      /var/lib/ivali-api/{,**} rwk,
+
+      # POST /api/v1/rollbacks: the packaged rollback.sh, run unconfined
+      # like the other tools it calls (it requests activation from the
+      # root gitops-activate service; it activates nothing itself).
+      /nix/store/*-scripts/rollback.sh ux,
+
       # Device access
       /dev/null rw,
       /dev/zero r,

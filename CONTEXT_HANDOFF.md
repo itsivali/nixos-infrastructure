@@ -18,6 +18,58 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
+## In progress — this branch (issue #125): API MR 5, the API on prague behind Tailscale
+
+`feature/api-enabled-on-prague-behind-tailscale-serve`
+
+- hosts/prague/profile.nix enables `ivali.services.webUI` (127.0.0.1:8080,
+  tailscaleServe): `tailscale-serve-web-ui` serves it at
+  https://prague.codlet-trench.ts.net/ (443, no Funnel, no open port).
+  GitOps deploys it once merged.
+- Found while preparing, fixed here (each would have broken the first
+  deploy or was unsafe):
+  - AppArmor (enforcing on prague): the `ivali-api` profile could not read
+    /run/secrets (operator tokens, HMAC secret) or write
+    /var/lib/ivali-api (job store), so the API could not start, the
+    health gate (operations-web-ui inactive = fail) would roll the deploy
+    back. Profile now: `/run/secrets.d/*/api_* r`,
+    `/var/lib/ivali-api/{,**} rwk`, `/nix/store/*-scripts/rollback.sh ux`.
+    Operator token secrets must be named `api_*` (option type).
+  - Rollback ran `${REPO_DIR}/scripts/rollback.sh`, i.e. the operator's
+    working copy in /home (uncommitted edits would run on an API call;
+    and the profile gives the repo no exec, so it failed anyway). Now
+    `IVALI_API_ROLLBACK_SCRIPT` = the packaged `${../../scripts}/rollback.sh`
+    (SetRollbackScript; empty keeps the repo's, for local dev).
+  - Prometheus scraped job `ivali-api` at :8080/metrics, which does not
+    exist (404 → a permanently down target). Removed; no alert used it.
+- Check `api-on-prague` (prague as deployed, no extendModules): enabled,
+  loopback, no firewall port, Serve without Funnel targeting loopback,
+  packaged rollback script, no ivali-api scrape, unit confined by
+  ivali-api, api_* secrets; at build: the profile rules present and
+  `apparmor_parser --skip-kernel-load` accepts it (a broken copy is
+  rejected, exit 1). RED on main (4 failures), GREEN here. Go:
+  TestRollbackRunsTheConfiguredScript (RED: no SetRollbackScript).
+- Not verifiable before deploy: the new profile in the kernel (loading
+  needs root). If the API still cannot start, the health gate rolls the
+  deploy back (safe, noisy). After deploy: `systemctl status
+  operations-web-ui tailscale-serve-web-ui`, `journalctl -k | grep
+  'apparmor="DENIED".*ivali-api'`, `curl -s
+  https://prague.codlet-trench.ts.net/api/v1/health` from a tailnet device.
+- Operator prerequisites before merging:
+  1. `api_token` in secrets/web-ui.yaml must be ≥ 32 characters (the API
+     refuses shorter); I cannot read it. Length only:
+     `sops -d --extract '["api_token"]' secrets/web-ui.yaml | tr -d '\n' | wc -c`.
+  2. HTTPS certificates enabled for the tailnet (admin console → DNS):
+     `tailscale status --json` shows no CertDomains, and `tailscale serve
+     --https=443` needs them. Without it the Serve unit fails (system
+     degraded = warn, not a rollback) and the API stays loopback-only.
+- Finding 13 (not fixed; scope): the API's repo-derived data (health
+  `git_commit`, drift) comes from REPO_DIR = the operator's working copy,
+  not the deployed GitOps checkout; drift's `git fetch` there fails under
+  ProtectHome=read-only. Pointing it at /var/lib/gitops instead would let
+  the API write the reconciler's private checkout (fetch). Needs a
+  read-only design (e.g. the deployed commit from last-deploy.json).
+
 ## API MR 4 (issue #123, !136, merged 2026-12-24): operator identity + roles
 
 - Every caller is a named operator with its own bearer token and a role
@@ -126,7 +178,7 @@ goes in sequential MRs through `ivali flow`.
 - 21 legacy handler tests removed with the handlers (v1 tests cover them);
   32 security/middleware tests kept with every assertion, paths moved to v1.
 
-## Finding 12 — fixed on branch security/polkit-wheel-no-longer-authorizes-every-action-wit (issue #124)
+## Finding 12 — fixed (issue #124, !137, merged 2026-12-24)
 
 Was: `security/hardening.nix` returned `YES` for every polkit action to
 wheel (no password; e.g. any process running as ivali could start
@@ -212,7 +264,8 @@ MR 2, then remove; GUI embedded with go:embed later):
 | 2 (done, !134) | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
 | 3 (done, !135) | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
 | 4 (done, !136) | Operator identity + roles, enforced server-side |
-| 5+ | Enable the service on prague behind Tailscale; embedded GUI |
+| 5 (this branch, #125) | Enable the service on prague behind Tailscale Serve |
+| 6 | Embedded GUI (go:embed); decide per-operator request signing first |
 
 MR 1 contents (merged):
 - `internal/api/v1.go`: `v1Routes` (single table for mux, 404/405 and the
@@ -374,10 +427,10 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge #124 (finding 12, polkit) when the operator asks; after its deploy,
-verify at runtime (see Finding 12). Then API MR 5: enable the service on
-prague behind Tailscale, and the GUI embedded in the `ivali` binary with
-`go:embed` (decide per-operator request signing first).
+Operator: the two prerequisites in the MR 5 section (api_token length,
+tailnet HTTPS). Then push #125 and open the MR; after merge and deploy,
+verify the API at runtime (commands in the MR 5 section) and finding 12
+(polkit, see its section). Then API MR 6: the embedded GUI.
 
 ## Relevant documents
 

@@ -75,6 +75,9 @@ type Config struct {
 	// empty, Start() returns an error.
 	// This prevents accidental anonymous access to privileged endpoints.
 	Insecure bool
+	// RollbackScript is the rollback.sh POST /api/v1/rollbacks runs; from
+	// Nix, the packaged copy (issue #125). Empty: the repository's.
+	RollbackScript string
 	// JobsDir holds the durable job records (default /var/lib/ivali-api/jobs).
 	JobsDir string
 	// RestartableUnits is the set POST /api/v1/services/{unit}/restart may
@@ -153,6 +156,7 @@ var validServiceName = regexp.MustCompile(`^[a-zA-Z0-9_\-\.@]+\.service$|^[a-zA-
 func NewServer(cfg Config) *Server {
 	audit := operations.NewAuditLogger()
 	deploy := operations.NewDeploymentService(cfg.RepoDir, audit)
+	deploy.SetRollbackScript(cfg.RollbackScript)
 
 	allowedOrigins := cfg.AllowedOrigins
 	if len(allowedOrigins) == 0 {

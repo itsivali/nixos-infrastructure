@@ -52,6 +52,8 @@ Deploys, rollbacks and service restarts run as durable background jobs
 (POST → 202, then GET /api/v1/jobs/{id}); the unversioned /api/* routes
 were removed. Privileged steps go through polkit (start the reconciler,
 restart allowlisted units) and the gitops-activate boundary, never sudo.
+Rollbacks run IVALI_API_ROLLBACK_SCRIPT (services/web-ui sets the packaged
+rollback.sh), else the repository's scripts/rollback.sh.
 
 Use --insecure to disable authentication (development only); every caller
 is then "insecure" with the admin role.`,
@@ -106,6 +108,7 @@ is then "insecure" with the admin role.`,
 				// Set by services/web-ui (issue #121): where job records live
 				// and which units may be restarted (the polkit rule's list).
 				JobsDir:          os.Getenv("IVALI_API_JOBS_DIR"),
+				RollbackScript:   os.Getenv("IVALI_API_ROLLBACK_SCRIPT"),
 				RestartableUnits: parseUnitList(os.Getenv("IVALI_API_RESTARTABLE_UNITS")),
 			}
 

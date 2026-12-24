@@ -159,3 +159,21 @@ func containsEnv(env []string, kv string) bool {
 	}
 	return false
 }
+
+// The API runs the packaged rollback.sh (issue #125): a store path from the
+// deployment, never the repository working copy it reads state from, which
+// may hold uncommitted edits.
+func TestRollbackRunsTheConfiguredScript(t *testing.T) {
+	d, calls := recordingService(t)
+	d.SetRollbackScript("/nix/store/0000-scripts/rollback.sh")
+	if _, err := d.Rollback(context.Background(), RollbackOpts{Actor: "ivali"}); err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+	if len(*calls) != 1 || (*calls)[0].name != "/nix/store/0000-scripts/rollback.sh" {
+		t.Fatalf("Rollback ran %v, want the configured script once", *calls)
+	}
+	d.SetRollbackScript("") // empty keeps the current script
+	if d.rollbackScript != "/nix/store/0000-scripts/rollback.sh" {
+		t.Errorf("an empty path replaced the script: %q", d.rollbackScript)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -181,5 +182,51 @@ func TestFilesArePrivate(t *testing.T) {
 	}
 	if fi, _ := os.Stat(filepath.Join(dir, job.ID+".json")); fi.Mode().Perm() != 0o600 {
 		t.Errorf("file mode = %o, want 600", fi.Mode().Perm())
+	}
+}
+
+// OnChange is called after every persisted transition, so the API can
+// publish job progress as events (issue #122).
+func TestOnChangeSeesEveryTransition(t *testing.T) {
+	m := newManager(t, t.TempDir())
+	var mu sync.Mutex
+	var states []State
+	m.OnChange = func(j Job) {
+		mu.Lock()
+		states = append(states, j.State)
+		mu.Unlock()
+	}
+	if _, err := m.Submit("deploy", "api", "", nil, time.Minute, func(context.Context) (any, error) { return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	want := []State{Queued, Running, Succeeded}
+	if len(states) != len(want) {
+		t.Fatalf("states = %v, want %v", states, want)
+	}
+	for i := range want {
+		if states[i] != want[i] {
+			t.Errorf("states = %v, want %v", states, want)
+		}
+	}
+}
+
+// The job's own ID is in its context, so a job can tag what it publishes
+// (deploy log lines, issue #122).
+func TestIDFromContext(t *testing.T) {
+	m := newManager(t, t.TempDir())
+	seen := make(chan string, 1)
+	job, _ := m.Submit("deploy", "api", "", nil, time.Minute, func(ctx context.Context) (any, error) {
+		seen <- IDFromContext(ctx)
+		return nil, nil
+	})
+	m.Wait()
+	if got := <-seen; got != job.ID {
+		t.Errorf("IDFromContext = %q, want %q", got, job.ID)
+	}
+	if IDFromContext(context.Background()) != "" {
+		t.Error("IDFromContext outside a job should be empty")
 	}
 }

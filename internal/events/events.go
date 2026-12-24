@@ -2,6 +2,7 @@ package events
 
 import (
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -41,6 +42,8 @@ const (
 	EventBuildFailed        Type = "build.failed"
 	EventPluginLoaded       Type = "plugin.loaded"
 	EventPluginFailed       Type = "plugin.failed"
+	EventJobUpdated         Type = "job.updated"
+	EventJobLog             Type = "job.log"
 )
 
 func (t Type) String() string { return string(t) }
@@ -56,6 +59,7 @@ const (
 
 type Event struct {
 	ID        string
+	Seq       uint64 // ID as a number: ordering and Last-Event-ID resumption
 	Type      Type
 	Source    string
 	Timestamp time.Time
@@ -88,7 +92,7 @@ func (s *SubscriberFunc) Handle(event Event) { s.fn(event) }
 type Bus struct {
 	subscribers []Subscriber
 	mu          sync.RWMutex
-	eventID     int64
+	eventID     uint64
 	history     []Event
 	historyCap  int
 }
@@ -127,15 +131,14 @@ func (b *Bus) Unsubscribe(name string) {
 }
 
 func (b *Bus) Emit(eventType Type, source, message string, severity Severity, metadata map[string]string) {
+	// ID assignment and the history append happen together, so history is
+	// always in ID order — Since relies on it for gap-free resumption
+	// (issue #122). Subscribers are called outside the lock and may emit.
 	b.mu.Lock()
 	b.eventID++
-	id := fmt.Sprintf("%d", b.eventID)
-	subs := make([]Subscriber, len(b.subscribers))
-	copy(subs, b.subscribers)
-	b.mu.Unlock()
-
 	event := Event{
-		ID:        id,
+		ID:        strconv.FormatUint(b.eventID, 10),
+		Seq:       b.eventID,
 		Type:      eventType,
 		Source:    source,
 		Timestamp: time.Now(),
@@ -143,17 +146,17 @@ func (b *Bus) Emit(eventType Type, source, message string, severity Severity, me
 		Message:   message,
 		Metadata:  metadata,
 	}
-
-	b.recordHistory(event)
+	b.appendHistoryLocked(event)
+	subs := make([]Subscriber, len(b.subscribers))
+	copy(subs, b.subscribers)
+	b.mu.Unlock()
 
 	for _, sub := range subs {
 		sub.Handle(event)
 	}
 }
 
-func (b *Bus) recordHistory(event Event) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+func (b *Bus) appendHistoryLocked(event Event) {
 	b.history = append(b.history, event)
 	if len(b.history) > b.historyCap {
 		b.history = b.history[len(b.history)-b.historyCap:]
@@ -306,4 +309,31 @@ func (b *Bus) SubscriberCount() int {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return len(b.subscribers)
+}
+
+// Since returns the events after afterSeq still in history, oldest first.
+// complete is false when some of them already fell out of history, so the
+// caller missed events and must re-read the current state.
+func (b *Bus) Since(afterSeq uint64) ([]Event, bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	latest := b.eventID
+	if afterSeq >= latest {
+		return nil, true
+	}
+	var out []Event
+	for _, e := range b.history {
+		if e.Seq > afterSeq {
+			out = append(out, e)
+		}
+	}
+	complete := len(out) > 0 && out[0].Seq == afterSeq+1
+	return out, complete
+}
+
+// LastSeq returns the sequence number of the latest event (0 if none).
+func (b *Bus) LastSeq() uint64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.eventID
 }

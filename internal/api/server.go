@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/itsivali/nixos-infrastructure/internal/events"
 	"github.com/itsivali/nixos-infrastructure/internal/jobs"
 	"github.com/itsivali/nixos-infrastructure/internal/operations"
 )
@@ -35,6 +37,11 @@ type Server struct {
 	jobs        *jobs.Manager // background operations (deploy, rollback, restart)
 	jobsDir     string        // opened by Start when jobs is nil
 	restartable map[string]bool
+
+	// Live events (GET /api/v1/events, issue #122).
+	bus        *events.Bus
+	heartbeat  time.Duration
+	followUnit func(ctx context.Context, unit string, since time.Time, line func(string))
 
 	// Security
 	apiToken       string
@@ -164,6 +171,9 @@ func NewServer(cfg Config) *Server {
 	}
 
 	return &Server{
+		bus:            events.NewWithHistory(1000),
+		heartbeat:      defaultHeartbeat,
+		followUnit:     followJournal,
 		jobsDir:        jobsDir,
 		restartable:    restartable,
 		addr:           cfg.Addr,
@@ -203,7 +213,7 @@ func (s *Server) Start() error {
 		if err != nil {
 			return fmt.Errorf("job store: %w", err)
 		}
-		s.jobs = m
+		s.attachJobs(m)
 	}
 
 	handler := s.Handler()

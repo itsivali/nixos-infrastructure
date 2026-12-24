@@ -71,6 +71,10 @@ type Func func(ctx context.Context) (any, error)
 type Manager struct {
 	dir string
 
+	// OnChange, when set, is called with a copy of the job after each
+	// persisted transition (queued, running, final), outside any lock.
+	OnChange func(Job)
+
 	mu     sync.Mutex
 	active string // ID of the queued/running job, "" when idle
 	wg     sync.WaitGroup
@@ -131,6 +135,7 @@ func (m *Manager) Submit(kind, actor, requestID string, params map[string]string
 	}
 	m.active = job.ID
 	m.mu.Unlock()
+	m.changed(job)
 
 	snapshot := *job
 	m.wg.Add(1)
@@ -149,9 +154,11 @@ func (m *Manager) run(job *Job, timeout time.Duration, fn Func) {
 	started := time.Now().UTC()
 	job.State = Running
 	job.Started = &started
-	_ = m.write(job)
+	if m.write(job) == nil {
+		m.changed(job)
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), idKey{}, job.ID), timeout)
 	defer cancel()
 
 	result, err := func() (res any, err error) {
@@ -186,7 +193,15 @@ func (m *Manager) run(job *Job, timeout time.Duration, fn Func) {
 			job.Result = raw
 		}
 	}
-	_ = m.write(job)
+	if m.write(job) == nil {
+		m.changed(job)
+	}
+}
+
+func (m *Manager) changed(j *Job) {
+	if m.OnChange != nil {
+		m.OnChange(*j)
+	}
 }
 
 // Wait blocks until every submitted job has finished (tests, shutdown).
@@ -267,3 +282,14 @@ func (m *Manager) write(j *Job) error {
 	}
 	return nil
 }
+
+type idKey struct{}
+
+// IDFromContext returns the ID of the job whose context this is, or "".
+func IDFromContext(ctx context.Context) string {
+	id, _ := ctx.Value(idKey{}).(string)
+	return id
+}
+
+// ValidID reports whether id has the form of a job ID.
+func ValidID(id string) bool { return validID.MatchString(id) }

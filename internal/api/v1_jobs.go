@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/itsivali/nixos-infrastructure/internal/events"
 	"github.com/itsivali/nixos-infrastructure/internal/jobs"
 	"github.com/itsivali/nixos-infrastructure/internal/operations"
 )
@@ -89,6 +90,20 @@ func (s *Server) v1DeployCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.submit(w, r, "deploy", nil, deployTimeout, func(ctx context.Context) (any, error) {
+		// Stream the reconcile run's journal as job.log events while it runs.
+		if s.followUnit != nil && s.bus != nil {
+			id := jobs.IDFromContext(ctx)
+			fctx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				s.followUnit(fctx, "gitops-reconciler.service", time.Now(), func(line string) {
+					s.bus.Emit(events.EventJobLog, "api", truncate(line, maxLogLine), events.SeverityInfo,
+						map[string]string{"job": id})
+				})
+			}()
+			defer func() { cancel(); <-done }()
+		}
 		return s.deployment.Deploy(ctx, operations.DeployOpts{Actor: "api", Source: "api"})
 	})
 }

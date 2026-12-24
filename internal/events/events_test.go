@@ -352,3 +352,111 @@ func TestBusHistoryCount(t *testing.T) {
 		t.Errorf("expected 2, got %d", b.HistoryCount())
 	}
 }
+
+// SSE resumption (issue #122) needs history in ID order and a subscribe
+// that replays what a reconnecting client missed without a gap or a
+// duplicate, even while other goroutines emit.
+
+func TestHistoryIsInIDOrderUnderConcurrentEmit(t *testing.T) {
+	b := NewWithHistory(10000)
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 500; i++ {
+				b.Emit(EventJobUpdated, "test", "x", SeverityInfo, nil)
+			}
+		}()
+	}
+	wg.Wait()
+	h := b.History()
+	for i := 1; i < len(h); i++ {
+		if h[i].Seq <= h[i-1].Seq {
+			t.Fatalf("history out of order at %d: seq %d after %d", i, h[i].Seq, h[i-1].Seq)
+		}
+	}
+}
+
+func TestSinceReturnsExactlyTheMissed(t *testing.T) {
+	b := NewWithHistory(100)
+	for i := 0; i < 5; i++ {
+		b.Emit(EventJobUpdated, "test", "x", SeverityInfo, nil)
+	}
+	missed, complete := b.Since(3)
+	if !complete || len(missed) != 2 || missed[0].Seq != 4 || missed[1].Seq != 5 {
+		t.Errorf("Since(3) = %v complete=%v, want [4 5] complete", seqs(missed), complete)
+	}
+	if none, complete := b.Since(5); len(none) != 0 || !complete {
+		t.Errorf("Since(latest) = %v complete=%v, want nothing, complete", seqs(none), complete)
+	}
+}
+
+func TestSinceReportsAGapTooOld(t *testing.T) {
+	b := NewWithHistory(3)
+	for i := 0; i < 10; i++ {
+		b.Emit(EventJobUpdated, "test", "x", SeverityInfo, nil)
+	}
+	missed, complete := b.Since(2)
+	if complete {
+		t.Error("complete = true, but events 3..7 fell out of history")
+	}
+	if len(missed) != 3 || missed[0].Seq != 8 {
+		t.Errorf("missed = %v, want the 3 still in history (8..10)", seqs(missed))
+	}
+}
+
+// The SSE client pattern: subscribe a signal, then read Since(last) after
+// each signal. Under concurrent emits it must see every event exactly once
+// and in order.
+func TestSignalPlusSinceIsGapFreeUnderConcurrentEmit(t *testing.T) {
+	b := NewWithHistory(1 << 20)
+	signal := make(chan struct{}, 1)
+	b.SubscribeFunc("client", func(Event) {
+		select {
+		case signal <- struct{}{}:
+		default:
+		}
+	})
+	const writers, each = 4, 2000
+	var wg sync.WaitGroup
+	for g := 0; g < writers; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < each; i++ {
+				b.Emit(EventJobUpdated, "test", "x", SeverityInfo, nil)
+			}
+		}()
+	}
+	var last uint64
+	got := 0
+	deadline := time.After(10 * time.Second)
+	for got < writers*each {
+		select {
+		case <-signal:
+		case <-deadline:
+			t.Fatalf("saw %d of %d events", got, writers*each)
+		}
+		events, complete := b.Since(last)
+		if !complete {
+			t.Fatal("gap reported with unbounded history")
+		}
+		for _, e := range events {
+			if e.Seq != last+1 {
+				t.Fatalf("after %d got %d", last, e.Seq)
+			}
+			last = e.Seq
+			got++
+		}
+	}
+	wg.Wait()
+}
+
+func seqs(es []Event) []uint64 {
+	out := make([]uint64, len(es))
+	for i, e := range es {
+		out[i] = e.Seq
+	}
+	return out
+}

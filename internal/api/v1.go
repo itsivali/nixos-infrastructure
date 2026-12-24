@@ -54,6 +54,9 @@ var v1Routes = []v1Route{
 	{http.MethodPost, v1Prefix + "/services/{unit}/restart", true, (*Server).v1ServiceRestart},
 	{http.MethodGet, v1Prefix + "/jobs", true, (*Server).v1JobsList},
 	{http.MethodGet, v1Prefix + "/jobs/{id}", true, (*Server).v1JobGet},
+
+	// Live job progress and deploy logs (Server-Sent Events, v1_events.go).
+	{http.MethodGet, v1Prefix + "/events", true, (*Server).v1Events},
 }
 
 // routeMatches reports whether path fits a route pattern, where a {name}

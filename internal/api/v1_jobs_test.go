@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/itsivali/nixos-infrastructure/internal/events"
 	"github.com/itsivali/nixos-infrastructure/internal/jobs"
 	"github.com/itsivali/nixos-infrastructure/internal/operations"
 )
@@ -30,7 +31,8 @@ func newV1JobsServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.jobs = m
+	s.bus = events.NewWithHistory(500)
+	s.attachJobs(m)
 	t.Cleanup(m.Wait)
 	return s
 }

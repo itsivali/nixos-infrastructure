@@ -18,9 +18,34 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #121): API MR 2, durable jobs
+## In progress — this branch (issue #122): API MR 3, live events (SSE)
 
-`feature/api-v1-deployments-rollbacks-and-service-restarts-`
+`feature/api-live-job-progress-and-logs-over-server-sent-ev`
+
+- `events.Bus` (existing, extended rather than duplicated): Emit assigns
+  the id and appends to history in one critical section — history used to
+  be appendable out of id order under concurrent emits (reproduced 3/3);
+  `Since(seq)` returns the missed events and whether the gap is complete;
+  `LastSeq()`; `Event.Seq`.
+- `jobs`: `OnChange` hook after each persisted transition (outside locks);
+  `IDFromContext`; `ValidID`.
+- `GET /api/v1/events` (v1_events.go): text/event-stream; `job.updated`,
+  `job.log` (deploy: the reconciler's journal, `journalctl --follow`),
+  `reset` when the gap fell out of history; Last-Event-ID resume (header or
+  ?last_event_id); ?job= filter; `: ping` heartbeat (15 s); the server's
+  WriteTimeout lifted for the stream only; subscriber removed on
+  disconnect. Subscribers only signal; order and completeness come from
+  history, so a slow client never blocks emitters (no re-entrancy deadlock
+  for existing subscribers that emit from Handle).
+- Tests: events (4 new, incl. a concurrent signal+Since gap-free test),
+  jobs (2), API SSE (9) over a real HTTP server; 3 runs with -race.
+  OpenAPI validated. Live: stream headers, retry, a real heartbeat after
+  15 s, 400/401 cases; the journal follower's exact command reads the
+  reconciler journal as ivali.
+- Finding 10 verified at runtime: at 15:45 the reconciler reset origin to
+  SSH; no token left in /var/lib/gitops/.git/config.
+
+## API MR 2 (issue #121, !134, merged 2026-12-24)
 
 - `internal/jobs`: durable job records (JSON per job, atomic, 0600 in a
   0700 dir); queued → running → succeeded/failed; on start, queued/running
@@ -119,8 +144,8 @@ MR 2, then remove; GUI embedded with go:embed later):
 |---|---|
 | 1 (done, !126) | v1 contract: read routes under /api/v1, envelope, X-Request-ID, no error leaks, JSON 404/405, docs/api/openapi.yaml checked against the route table |
 | 1b (done, !127) | Fix finding 9 (health false negatives) |
-| 2 (this branch, #121) | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
-| 3 | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
+| 2 (done, !134) | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
+| 3 (this branch, #122) | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
 | 4 | Operator identity + roles, enforced server-side |
 | 5+ | Enable the service on prague behind Tailscale; embedded GUI |
 
@@ -284,7 +309,7 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge #121 (API MR 2). Operator: decide finding 12 (broad wheel polkit
+Merge #122 (API MR 3). Operator: decide finding 12 (broad wheel polkit
 rule). Then
 the control-plane roadmap (API MR 2: durable jobs; operator decisions
 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`).

@@ -192,6 +192,44 @@ paths:
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /api/v1/events:
+    get:
+      summary: Live job progress and deploy logs (Server-Sent Events)
+      description: |
+        A `text/event-stream` (issue #122). Each event has `id: <seq>`,
+        `event: <type>` and `data: <json>` (an EventData object):
+
+        * `job.updated` — a job changed state (metadata: job, kind, state,
+          error).
+        * `job.log` — a line of the deploy's reconcile run (metadata: job).
+        * `reset` — the events after the requested id are no longer
+          available: re-read GET /api/v1/jobs, then keep streaming.
+
+        Resume with the `Last-Event-ID` header (or `last_event_id`); without
+        it the stream starts now. A `: ping` comment is sent every 15 s.
+      parameters:
+        - name: job
+          in: query
+          description: Only events for this job.
+          schema: { type: string, pattern: "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$" }
+        - name: last_event_id
+          in: query
+          description: Same as the Last-Event-ID header.
+          schema: { type: integer, minimum: 0 }
+        - name: Last-Event-ID
+          in: header
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: The event stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
   /api/v1/generations:
     get:
       summary: NixOS system generations
@@ -376,6 +414,18 @@ components:
         finished: { type: string, format: date-time }
         error: { type: string }
         result: { description: "The operation's result (deployment record, rollback result, unit)." }
+
+    EventData:
+      type: object
+      description: The JSON in each Server-Sent Event's data line.
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [job.updated, job.log] }
+        source: { type: string }
+        timestamp: { type: string, format: date-time }
+        severity: { type: string, enum: [info, warn, error, critical] }
+        message: { type: string }
+        metadata: { type: object, additionalProperties: { type: string } }
 
     JobEnvelope:
       type: object

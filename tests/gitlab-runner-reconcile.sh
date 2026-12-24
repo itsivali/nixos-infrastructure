@@ -43,6 +43,7 @@ mkdir -p "$tmp/bin" "$tmp/worktree"
 touch "$tmp/worktree/flake.nix" "$tmp/config.toml" "$tmp/runner-token"
 printf 'glpat-test\n' > "$tmp/gitlab-token"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/systemctl"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/git.log"\nexit 128\n' "$tmp" > "$tmp/bin/git"
 printf '#!/bin/sh\necho prague\n' > "$tmp/bin/hostname"
 cat > "$tmp/bin/curl" <<EOF
 #!/bin/sh
@@ -56,12 +57,14 @@ chmod +x "$tmp/bin"/*
 
 mails() { [[ -f "$tmp/mail.log" ]] && grep -c '^---$' "$tmp/mail.log" || echo 0; }
 
-reconcile() { # reconcile <http-code> -> rc
+reconcile() { # reconcile <http-code> [env...] -> rc
+  local code="$1"
+  shift
   set +e
-  env PATH="$tmp/bin:$PATH" STUB_CODE="$1" HOST_NAME=prague \
+  env PATH="$tmp/bin:$PATH" STUB_CODE="$code" HOST_NAME=prague \
     LOCK_FILE="$tmp/lock" CONFIG="$tmp/config.toml" TOKEN_FILE="$tmp/runner-token" \
     GITLAB_TOKEN_FILE="$tmp/gitlab-token" GITOPS_WORKTREE="$tmp/worktree" \
-    STATE_FILE="$tmp/state.json" NOTIFY_STATE="$tmp/notified" \
+    STATE_FILE="$tmp/state.json" NOTIFY_STATE="$tmp/notified" "$@" \
     bash "$tmp/scripts/gitlab-runner-reconcile.sh" > "$tmp/out.log" 2>&1
   rc=$?
   set -e
@@ -95,6 +98,20 @@ check "recovery mail says recovered" yes "$(tail -n 20 "$tmp/mail.log" | grep -q
 reconcile 200
 reconcile 200
 check "healthy runs: silent" "4" "$(mails)"
+
+# The GitOps checkout belongs to the reconciler. Reconcile used to create it
+# by cloning https://oauth2:<token>@gitlab.com/… — the token stored in plain
+# text in .git/config, and quoted by git in an error line that went into
+# the report mail (issue #120). Now a missing checkout is reported only.
+rm -f "$tmp/git.log"
+reconcile 200 GITOPS_WORKTREE="$tmp/no-worktree"
+check "missing checkout: reported as a failure" "1" "$rc"
+check "missing checkout: not created" no "$([[ -e "$tmp/no-worktree" ]] && echo yes || echo no)"
+check "missing checkout: no clone attempted" no "$([[ -s "$tmp/git.log" ]] && echo yes || echo no)"
+check "missing checkout: the mail says so" yes \
+  "$(tail -n 30 "$tmp/mail.log" | grep -qi 'checkout missing' && echo yes || echo no)"
+check "missing checkout: token in no mail" no "$(grep -q 'glpat-test' "$tmp/mail.log" && echo yes || echo no)"
+check "missing checkout: token in no log" no "$(grep -q 'glpat-test' "$tmp/out.log" && echo yes || echo no)"
 
 check "never runs scripts from /home" no \
   "$(grep -q '/home/' "$scripts/gitlab-runner-reconcile.sh" && echo yes || echo no)"

@@ -219,6 +219,25 @@ gitops_deploy_needed() {
 source "$(dirname "${BASH_SOURCE[0]}")/lib/gitops-activation.sh"
 
 ###########################################################################
+# Remote: origin is always GITOPS_REPO (issue #120)
+###########################################################################
+# An old gitlab-runner-reconcile clone left origin as
+# https://oauth2:<token>@gitlab.com/… — a token in plain text in
+# .git/config. This checkout is ours: point origin at GITOPS_REPO (SSH, the
+# deploy key) whenever it differs. The old URL is never logged.
+gitops_ensure_remote() { # gitops_ensure_remote <repo-dir> <url>
+  local dir="$1" url="$2" current
+  current="$(git -C "$dir" remote get-url origin 2>/dev/null || true)"
+  [[ "$current" == "$url" ]] && return 0
+  if [[ -z "$current" ]]; then
+    git -C "$dir" remote add origin "$url"
+  else
+    git -C "$dir" remote set-url origin "$url"
+  fi
+  log "origin set to ${url} (was a different URL)"
+}
+
+###########################################################################
 # Sourcing guard — when this file is sourced (by the gitops-deploy-decision
 # test) the helper functions above are defined but the reconciler body below
 # must not run.
@@ -331,6 +350,8 @@ fi
 ###########################################################################
 # Fetch and compare (with retry)
 ###########################################################################
+
+gitops_ensure_remote "$REPO_DIR" "$GIT_REMOTE"
 
 step "Fetch origin"
 if ! retry "git fetch" git fetch --prune origin; then

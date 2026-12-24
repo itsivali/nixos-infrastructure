@@ -584,6 +584,16 @@
               touch $out
             '';
 
+        # The reconciler's origin is GITOPS_REPO; a token-bearing URL left by
+        # an old clone is replaced and never logged (#120).
+        gitops-remote =
+          pkgs.runCommand "gitops-remote"
+            { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep git jq ]; }
+            ''
+              bash ${./tests/gitops-remote.sh} ${./scripts}/gitops-reconcile.sh
+              touch $out
+            '';
+
         # Host GitLab token: replace an expired one, rotate now; the value
         # never on a command line. Real sops + age, throwaway key (#117).
         gitlab-token-replace =

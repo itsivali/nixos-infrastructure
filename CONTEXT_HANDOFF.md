@@ -18,9 +18,28 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #119): activation deadlock
+## In progress — this branch (issue #120): token in clone URLs (finding 10)
 
-`bugfix/gitops-activation-deadlocks-when-it-restarts-the-r`
+`security/gitlab-runner-reconcile-never-clone-the-gitops-che`
+
+- gitlab-runner-reconcile no longer creates /var/lib/gitops by cloning
+  `https://oauth2:<token>@gitlab.com/…` (token in plain text in
+  .git/config, and quoted by git in error lines that went into the report
+  mail). A missing checkout is reported as a failure; the reconciler, which
+  owns it, re-clones over SSH.
+- It had already happened: /var/lib/gitops `origin` was that HTTPS URL with
+  an old token (dead: GitLab answers invalid_token; not the current host
+  token). Note: I printed it once with `git remote -v` while diagnosing
+  (2026-12-24); dead, so no exposure of a usable credential.
+- The reconciler now runs `gitops_ensure_remote` before each fetch: origin
+  = GITOPS_REPO (SSH, deploy key), old URL never logged. That scrubs the
+  token from .git/config on its next run.
+- Tests: 6 cases in `tests/gitlab-runner-reconcile.sh` (RED: dir created,
+  clone attempted), `tests/gitops-remote.sh` (5; RED: no function), checks
+  `gitlab-runner-reconcile`, `gitops-remote`; existing reconciler tests
+  unchanged and passing.
+
+## Activation deadlock (issue #119, !132, merged 2026-12-24)
 
 - 2026-12-24 00:25 UTC, the first `switch` deploy after #105: the
   reconciler requested `gitops-activate switch` and waited for its result;
@@ -45,14 +64,6 @@ goes in sequential MRs through `ivali flow`.
   alert banner; !131 #118 new gitlab host token (valid until 2027-01-23,
   all scopes; verified with GitLab); !130 #117 gitlab-token-replace.sh and
   gitlab-token-rotate.sh --now (token never on a command line).
-
-## Finding 10 (2026-12-23, not fixed): token written into a clone URL
-
-`scripts/gitlab-runner-reconcile.sh` step 5: when /var/lib/gitops is
-missing, root clones it with `https://oauth2:<token>@gitlab.com/…`, which
-stores the token in plain text in that checkout's .git/config, and writes
-into the reconciler's checkout (another domain's state). Fix: never
-create /var/lib/gitops from reconcile; report it missing instead.
 
 ## Control-plane API v1 — plan and status
 
@@ -230,9 +241,8 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge #119 (activation deadlock). Verify the 00:25 UTC deploy settled
-(gitops-reconciler result, `systemctl --failed`, gitlab-runner-health
-green, one "recovered" mail). Then finding 10 (token in a clone URL), then
+Merge #120. Confirm the deploy of !132 (fae6559) ran without restarting
+gitops-reconciler (no "starting the following units: gitops-reconciler"). Then
 the control-plane roadmap (API MR 2: durable jobs; operator decisions
 2026-12-23: GUI embedded in the `ivali` binary with `go:embed`).
 

@@ -128,17 +128,32 @@ goes in sequential MRs through `ivali flow`.
 - 21 legacy handler tests removed with the handlers (v1 tests cover them);
   32 security/middleware tests kept with every assertion, paths moved to v1.
 
-## Finding 12 (2026-12-24, not changed — operator decision needed)
+## Finding 12 — fixed on branch security/polkit-wheel-no-longer-authorizes-every-action-wit (issue #124)
 
-`security/hardening.nix` polkit rule: `if (subject.isInGroup("wheel"))
-return polkit.Result.YES;` for every action, and `AUTH_ADMIN` for everyone
-else, which also shadows every later rule (the NetworkManager rules never
-run). Any process running as ivali can do any polkit action without a
-password, e.g. start transient units as root over D-Bus. With NOPASSWD
-nixos-rebuild already root-equivalent (kept by operator decision), this may
-be intended; otherwise narrow it (e.g. AUTH_ADMIN_KEEP for wheel). Until
-then the API's narrow rule is shadowed by it (harmless, but untested in
-practice).
+Was: `security/hardening.nix` returned `YES` for every polkit action to
+wheel (no password; e.g. any process running as ivali could start
+transient units as root over D-Bus) and `AUTH_ADMIN` for everyone else,
+first in the file, so no later rule ever ran (the NetworkManager group
+rules and the API's narrow rule were shadowed). Operator decision
+2026-12-24: tighten.
+
+Now: wheel is not special-cased; each action's own defaults decide
+(allowed for the active local session where the action permits it, e.g.
+reboot, mounting removable media; otherwise an admin password through
+hyprpolkitagent, e.g. managing system units, mounting system disks). The
+NetworkManager group rule and the API rule are reached. Non-wheel subjects
+still get AUTH_ADMIN, from a catch-all that now runs last (mkAfter).
+Unchanged: sudo (NOPASSWD nixos-rebuild kept by operator decision); root
+callers (systemd authorizes uid 0 itself). Expected visible effect:
+`ivali backup` (systemctl start restic-backup) and other interactive
+systemctl/udisks actions as ivali ask for the password once.
+
+Check `polkit-rules`: runs the assembled 10-nixos.rules in node (11 cases;
+RED on main: 4 wheel cases `yes`, the NetworkManager rule shadowed for its
+group; GREEN here). Not yet observed at runtime (needs a deploy): verify
+with `pkcheck --action-id org.freedesktop.systemd1.manage-units --process $$`
+(should ask, not pass) and that Wi-Fi and power actions in the Caelestia
+shell still work without a prompt.
 
 ## Token in clone URLs (issue #120, !133, merged 2026-12-24)
 

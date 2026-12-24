@@ -573,6 +573,72 @@
               touch $out
             '';
 
+        # Polkit policy as a whole (issue #124, finding 12): the assembled
+        # rules file runs in node against a stub polkit, in order, first
+        # decision wins. wheel no longer gets every action without a
+        # password (it falls through to each action's own defaults, e.g.
+        # reboot for the active session, auth_admin_keep for managing
+        # units); the narrow rules (NetworkManager group, the API's) are
+        # reached instead of shadowed; everyone else still needs an admin.
+        # Evaluated with webUI enabled so the API rule is in the file.
+        polkit-rules =
+          let
+            on = (nixosConfigurations.prague.extendModules {
+              modules = [{ ivali.services.webUI = { enable = true; tailscaleServe = false; }; }];
+            }).config;
+            ruleFile = pkgs.writeText "10-nixos.rules" on.security.polkit.extraConfig;
+            testJs = pkgs.writeText "polkit-rules-test.js" ''
+              const fs = require("fs");
+              const rules = [];
+              const polkit = {
+                Result: { YES: "yes", NO: "no", AUTH_SELF: "auth_self", AUTH_SELF_KEEP: "auth_self_keep",
+                          AUTH_ADMIN: "auth_admin", AUTH_ADMIN_KEEP: "auth_admin_keep", NOT_HANDLED: "not-handled" },
+                addRule: (f) => rules.push(f),
+                log: () => {}, spawn: () => "",
+              };
+              new Function("polkit", fs.readFileSync(process.argv[2], "utf8"))(polkit);
+              const groups = { ivali: ["wheel", "networkmanager"], nmuser: ["networkmanager"], mallory: [], "gitlab-runner": [] };
+              const decide = (id, user, details) => {
+                const action = { id, lookup: (k) => (details || {})[k] };
+                const subject = { user, isInGroup: (g) => (groups[user] || []).includes(g), local: true, active: true };
+                for (const r of rules) {
+                  const res = r(action, subject);
+                  if (res !== undefined && res !== polkit.Result.NOT_HANDLED) return res;
+                }
+                return "not-handled";
+              };
+              const M = "org.freedesktop.systemd1.manage-units";
+              const cases = [
+                // wheel: no blanket yes; the action's own defaults decide
+                ["org.freedesktop.login1.reboot", "ivali", null, "not-handled"],
+                [M, "ivali", { unit: "sshd.service", verb: "stop" }, "not-handled"],
+                ["org.freedesktop.udisks2.filesystem-mount-system", "ivali", null, "not-handled"],
+                ["org.freedesktop.systemd1.manage-unit-files", "ivali", null, "not-handled"],
+                // narrow rules are reached
+                ["org.freedesktop.NetworkManager.network-control", "ivali", null, "yes"],
+                ["org.freedesktop.NetworkManager.settings.modify.system", "nmuser", null, "yes"],
+                [M, "ivali", { unit: "gitops-reconciler.service", verb: "start" }, "yes"],
+                [M, "ivali", { unit: "nginx.service", verb: "restart" }, "yes"],
+                // everyone else still needs an administrator
+                ["org.freedesktop.login1.reboot", "mallory", null, "auth_admin"],
+                [M, "gitlab-runner", { unit: "gitops-reconciler.service", verb: "start" }, "auth_admin"],
+                [M, "nmuser", { unit: "nginx.service", verb: "restart" }, "auth_admin"],
+              ];
+              let fail = 0;
+              for (const [id, user, details, want] of cases) {
+                const got = decide(id, user, details);
+                const what = details ? details.verb + " " + details.unit : id;
+                console.log((got === want ? "ok   - " : "FAIL - ") + user + " " + what + " -> " + got + (got === want ? "" : " (want " + want + ")"));
+                if (got !== want) fail = 1;
+              }
+              process.exit(fail);
+            '';
+          in
+          pkgs.runCommand "polkit-rules" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+            node ${testJs} ${ruleFile}
+            touch $out
+          '';
+
         # Runner health against an SSH GitOps remote (issue #104): it used to
         # curl the SSH string and fail every run, triggering reconcile.
         gitlab-runner-health =

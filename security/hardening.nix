@@ -23,7 +23,7 @@
 #
 ##############################################################################
 
-{ ... }:
+{ lib, ... }:
 
 {
   security = {
@@ -35,13 +35,21 @@
     polkit = {
       enable = true;
 
-      extraConfig = ''
+      # Issue #124 (finding 12): wheel used to get YES for every action,
+      # without a password, and this rule ran first, so no later rule was
+      # ever reached. Now wheel is not special-cased: each action's own
+      # defaults decide (allowed for the active local session where the
+      # action permits it, otherwise an admin password through the polkit
+      # agent), and the narrow rules (NetworkManager group, the API's) are
+      # reached. Everyone outside wheel still needs an administrator; that
+      # catch-all runs last (mkAfter) so it shadows no narrower rule.
+      # The `polkit-rules` check runs the assembled file.
+      extraConfig = lib.mkAfter ''
         polkit.addRule(function(action, subject) {
-          if (subject.isInGroup("wheel")) {
-            return polkit.Result.YES;
+          if (!subject.isInGroup("wheel")) {
+            return polkit.Result.AUTH_ADMIN;
           }
-
-          return polkit.Result.AUTH_ADMIN;
+          return polkit.Result.NOT_HANDLED;
         });
       '';
     };

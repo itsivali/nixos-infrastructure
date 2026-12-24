@@ -44,8 +44,7 @@ type Server struct {
 	followUnit func(ctx context.Context, unit string, since time.Time, line func(string))
 
 	// Security
-	apiToken       string
-	secondaryToken string
+	operators      []Operator // issue #123; validated by Start
 	hmacSecret     string
 	allowedOrigins []string
 	rateLimiter    *rateLimiter
@@ -59,10 +58,11 @@ type Server struct {
 
 // Config holds the API server configuration.
 type Config struct {
-	Addr           string
-	RepoDir        string
-	APIToken       string
-	SecondaryToken string
+	Addr    string
+	RepoDir string
+	// Operators are the callers: name, role and bearer token each
+	// (issue #123). Start refuses an invalid set (validateOperators).
+	Operators []Operator
 	// HMACSecret verifies the HMAC-SHA256 signature (contract v2) that every
 	// mutating request must carry: over
 	// "<METHOD>\n<path>\n<unix-ts>\n<nonce>\n<hex sha256(body)>", in
@@ -70,8 +70,9 @@ type Config struct {
 	// verifyRequestSignature.
 	HMACSecret     string
 	AllowedOrigins []string
-	// Insecure allows the server to start without an API token.
-	// When false and APIToken is empty, Start() returns an error.
+	// Insecure allows the server to start without operators; every caller
+	// is then "insecure" with the admin role. When false and Operators is
+	// empty, Start() returns an error.
 	// This prevents accidental anonymous access to privileged endpoints.
 	Insecure bool
 	// JobsDir holds the durable job records (default /var/lib/ivali-api/jobs).
@@ -184,8 +185,7 @@ func NewServer(cfg Config) *Server {
 		generations:    operations.NewGenerationService(),
 		services:       operations.NewServiceManager(),
 		audit:          audit,
-		apiToken:       cfg.APIToken,
-		secondaryToken: cfg.SecondaryToken,
+		operators:      cfg.Operators,
 		hmacSecret:     cfg.HMACSecret,
 		allowedOrigins: allowedOrigins,
 		rateLimiter:    newRateLimiter(10, 100), // 10 req/s, burst of 100
@@ -198,11 +198,14 @@ func (s *Server) Start() error {
 	// Refuse to start without authentication in secure mode.
 	// This prevents accidental anonymous access to privileged endpoints
 	// (deploy, rollback, service restart) when exposed via Tailscale Serve.
-	if s.apiToken == "" && !s.insecure {
-		return fmt.Errorf("API token is required; set APIToken or use --insecure for development")
+	if len(s.operators) == 0 && !s.insecure {
+		return fmt.Errorf("no API operators configured; set IVALI_API_OPERATORS_FILE or use --insecure for development")
 	}
-
-	if s.apiToken == "" && s.insecure {
+	if len(s.operators) > 0 {
+		if err := validateOperators(s.operators); err != nil {
+			return fmt.Errorf("invalid API operators: %w", err)
+		}
+	} else {
 		log.Printf("WARNING: Starting API server without authentication (insecure mode)")
 	}
 
@@ -242,13 +245,15 @@ func (s *Server) Handler() http.Handler {
 	return s.requestIDMiddleware(s.rateLimitMiddleware(s.corsMiddleware(s.loggingMiddleware(mux))))
 }
 
-// requireAuth wraps a handler with authentication. Mutating (non-GET)
-// requests must additionally carry an HMAC-SHA256 request signature.
+// requireAuth wraps a handler with authentication: the bearer token must
+// be an operator's, and the request then carries that operator as its
+// caller (callerOf). Mutating (non-GET) requests must additionally carry an
+// HMAC-SHA256 request signature. Authorization is requireRole's.
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Skip auth if no token configured (development mode)
-		if s.apiToken == "" {
-			next(w, r)
+		// No operators: development mode (Start refuses it unless --insecure).
+		if len(s.operators) == 0 {
+			next(w, withCaller(r, insecureIdentity))
 			return
 		}
 
@@ -267,12 +272,8 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 		token := strings.TrimPrefix(auth, "Bearer ")
 
-		// Check primary token
-		primaryMatch := subtle.ConstantTimeCompare([]byte(token), []byte(s.apiToken)) == 1
-		// Check secondary token (rotation grace period)
-		secondaryMatch := s.secondaryToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.secondaryToken)) == 1
-
-		if !primaryMatch && !secondaryMatch {
+		op, ok := s.matchOperator(token)
+		if !ok {
 			s.auditAuthFailure(r, "invalid token")
 			s.fail(w, r, http.StatusUnauthorized, "unauthorized", "invalid token")
 			return
@@ -290,7 +291,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			}
 		}
 
-		next(w, r)
+		next(w, withCaller(r, identity{Name: op.Name, Role: op.Role}))
 	}
 }
 

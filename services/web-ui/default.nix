@@ -94,6 +94,37 @@
       '';
     };
 
+    operators = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          role = lib.mkOption {
+            type = lib.types.enum [ "viewer" "operator" "admin" ];
+            description = ''
+              viewer reads state, jobs and events; operator also restarts
+              restartableUnits and reads the audit log; admin also deploys
+              and rolls back.
+            '';
+          };
+          tokenSecret = lib.mkOption {
+            type = lib.types.strMatching "[a-z][a-z0-9_]*";
+            description = ''
+              Key in secrets/web-ui.yaml holding this operator's bearer token
+              (at least 32 characters, not shared with another operator).
+            '';
+          };
+        };
+      });
+      default = { };
+      description = ''
+        The API's callers (issue #123), by name (^[a-z][a-z0-9_-]{0,31}$).
+        `ivali` (admin, token secret api_token) is always present; its role
+        and secret can be overridden, and operators added beside it.
+        The operator's name is the actor of the jobs, audit entries and
+        deployment records it causes. The API refuses to start with an
+        invalid set (short or shared tokens).
+      '';
+    };
+
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -107,6 +138,16 @@
   config =
     let
       cfg = config.ivali.services.webUI;
+      tokenSecrets = lib.unique (lib.mapAttrsToList (_: o: o.tokenSecret) cfg.operators);
+      # Names, roles and token paths only; the tokens stay in SOPS.
+      operatorManifest = pkgs.writeText "ivali-api-operators.json" (builtins.toJSON
+        (lib.mapAttrsToList
+          (name: o: {
+            inherit name;
+            inherit (o) role;
+            token_file = config.sops.secrets.${o.tokenSecret}.path;
+          })
+          cfg.operators));
     in
     lib.mkIf cfg.enable {
       # The API (User=ivali, NoNewPrivileges) cannot use sudo (issue #121).
@@ -136,6 +177,18 @@
       # Validate configuration
       assertions = [
         {
+          assertion = cfg.operators != { };
+          message = "ivali.services.webUI.operators: at least one operator is required";
+        }
+        {
+          assertion = lib.all (n: builtins.match "[a-z][a-z0-9_-]{0,31}" n != null) (lib.attrNames cfg.operators);
+          message = "ivali.services.webUI.operators: names must match ^[a-z][a-z0-9_-]{0,31}$";
+        }
+        {
+          assertion = !(builtins.elem "api_hmac_secret" tokenSecrets);
+          message = "ivali.services.webUI.operators: a token cannot be the HMAC signing secret";
+        }
+        {
           assertion = cfg.port > 0 && cfg.port < 65536;
           message = "Port must be between 1 and 65535";
         }
@@ -145,16 +198,24 @@
         }
       ];
 
-      # API authentication token + HMAC signing secret (required for production)
-      sops.secrets.api_token = {
-        sopsFile = ../../secrets/web-ui.yaml;
-        owner = "ivali";
-        mode = "0400";
+      # The primary user is always an operator (merged with any others).
+      ivali.services.webUI.operators.ivali = lib.mapAttrs (_: lib.mkDefault) {
+        role = "admin";
+        tokenSecret = "api_token";
       };
-      sops.secrets.api_hmac_secret = {
-        sopsFile = ../../secrets/web-ui.yaml;
-        owner = "ivali";
-        mode = "0400";
+
+      # One bearer token per operator, plus the HMAC signing secret.
+      sops.secrets = lib.genAttrs tokenSecrets
+        (_: {
+          sopsFile = ../../secrets/web-ui.yaml;
+          owner = "ivali";
+          mode = "0400";
+        }) // {
+        api_hmac_secret = {
+          sopsFile = ../../secrets/web-ui.yaml;
+          owner = "ivali";
+          mode = "0400";
+        };
       };
 
       systemd.services.operations-web-ui = {
@@ -178,7 +239,7 @@
           HOST_NAME = config.networking.hostName;
           REPO_DIR = cfg.repoPath;
           API_ADDR = "${cfg.address}:${toString cfg.port}";
-          IVALI_API_TOKEN_FILE = config.sops.secrets.api_token.path;
+          IVALI_API_OPERATORS_FILE = "${operatorManifest}";
           IVALI_API_HMAC_FILE = config.sops.secrets.api_hmac_secret.path;
         };
 

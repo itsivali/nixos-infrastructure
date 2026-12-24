@@ -53,13 +53,15 @@ func (s *Server) decodeStrict(w http.ResponseWriter, r *http.Request, dst any) b
 	return true
 }
 
-// submit records and starts a job, then answers 202 with it.
+// submit records and starts a job, then answers 202 with it. The job's
+// actor is the calling operator (issue #123).
 func (s *Server) submit(w http.ResponseWriter, r *http.Request, kind string, params map[string]string, timeout time.Duration, fn jobs.Func) {
 	if s.jobs == nil {
 		s.v1Error(w, r, http.StatusServiceUnavailable, "unavailable", "background operations are unavailable")
 		return
 	}
-	job, err := s.jobs.Submit(kind, "api", requestID(r), params, timeout, fn)
+	actor := callerOf(r).Name
+	job, err := s.jobs.Submit(kind, actor, requestID(r), params, timeout, fn)
 	if errors.Is(err, jobs.ErrBusy) {
 		s.v1Error(w, r, http.StatusConflict, "conflict", "another operation is in progress; see GET /api/v1/jobs")
 		return
@@ -71,7 +73,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request, kind string, par
 	if s.audit != nil {
 		_ = s.audit.Log(r.Context(), operations.AuditEntry{
 			Timestamp: time.Now(),
-			Actor:     "api",
+			Actor:     actor,
 			Action:    kind,
 			Target:    fmt.Sprintf("job %s (request %s)", job.ID, requestID(r)),
 			Source:    "api",
@@ -89,6 +91,7 @@ func (s *Server) v1DeployCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeStrict(w, r, &body) {
 		return
 	}
+	actor := callerOf(r).Name
 	s.submit(w, r, "deploy", nil, deployTimeout, func(ctx context.Context) (any, error) {
 		// Stream the reconcile run's journal as job.log events while it runs.
 		if s.followUnit != nil && s.bus != nil {
@@ -104,7 +107,7 @@ func (s *Server) v1DeployCreate(w http.ResponseWriter, r *http.Request) {
 			}()
 			defer func() { cancel(); <-done }()
 		}
-		return s.deployment.Deploy(ctx, operations.DeployOpts{Actor: "api", Source: "api"})
+		return s.deployment.Deploy(ctx, operations.DeployOpts{Actor: actor, Source: "api"})
 	})
 }
 
@@ -127,8 +130,9 @@ func (s *Server) v1RollbackCreate(w http.ResponseWriter, r *http.Request) {
 		gen = *body.Generation
 		params = map[string]string{"generation": strconv.Itoa(gen)}
 	}
+	actor := callerOf(r).Name
 	s.submit(w, r, "rollback", params, rollbackTimeout, func(ctx context.Context) (any, error) {
-		result, err := s.deployment.Rollback(ctx, operations.RollbackOpts{Actor: "api", Generation: gen})
+		result, err := s.deployment.Rollback(ctx, operations.RollbackOpts{Actor: actor, Generation: gen})
 		if err == nil && result != nil && !result.Success {
 			err = errors.New(result.Error)
 		}

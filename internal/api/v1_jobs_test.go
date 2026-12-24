@@ -76,8 +76,8 @@ func TestV1Deploy_AcceptedAsJob(t *testing.T) {
 	var calls atomic.Int32
 	s.deployment = &mockDeploymentService{deployFunc: func(_ context.Context, opts operations.DeployOpts) (*operations.DeploymentRecord, error) {
 		calls.Add(1)
-		if opts.Actor != "api" {
-			t.Errorf("actor %q, want api (server-derived)", opts.Actor)
+		if opts.Actor != "v1-admin" {
+			t.Errorf("actor %q, want v1-admin (the calling operator, issue #123)", opts.Actor)
 		}
 		return &operations.DeploymentRecord{State: operations.StateComplete, Generation: 22}, nil
 	}}

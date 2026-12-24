@@ -1,6 +1,6 @@
 # Context Handoff — Prague platform: Hyprland + Caelestia migration and control plane
 
-_Last updated 2026-12-23. Previous handoffs (GNOME remediation, fresh install)
+_Last updated 2026-12-24. Previous handoffs (GNOME remediation, fresh install)
 are in git history._
 
 ## Current objective
@@ -18,9 +18,61 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #122): API MR 3, live events (SSE)
+## In progress — this branch (issue #123): API MR 4, operator identity + roles
 
-`feature/api-live-job-progress-and-logs-over-server-sent-ev`
+`feature/api-operator-identity-and-roles-enforced-server-si`
+
+- Every caller is a named operator with its own bearer token and a role
+  (internal/api/auth.go): `viewer` reads state, jobs and events;
+  `operator` also restarts allowlisted units and reads the audit log;
+  `admin` also deploys and rolls back. The minimum role is the `Role`
+  column of `v1Routes` (the single policy source); `requireAuth`
+  authenticates and attaches the caller, `requireRole` authorizes: below
+  the minimum → 403 `forbidden`, audited ("forbidden: <name> (<role>)
+  needs <role>"), nothing started. Tokens compared in constant time
+  against every entry.
+- The operator's name is the actor of jobs, audit submissions,
+  DeployOpts/RollbackOpts and `job.updated` events (metadata `actor`), no
+  longer the constant "api". `GET /api/v1/me` → `{name, role}`.
+- Start refuses an invalid set (validateOperators): none configured
+  (unless --insecure), names not `^[a-z][a-z0-9_-]{0,31}$`, tokens under
+  32 characters, a token shared by two entries, one name with two roles.
+  Rotation = two entries, same name and role. Errors never quote a token.
+- `ivali api` reads `IVALI_API_OPERATORS_FILE` (JSON `[{name, role,
+  token_file}]`, strict); the single shared IVALI_API_TOKEN /
+  IVALI_API_TOKEN_FILE / /run/secrets/api_token path and the server's
+  secondary token are gone (the API was never enabled on prague and has no
+  clients yet, so no compatibility path).
+- Nix: `ivali.services.webUI.operators.<name> = { role; tokenSecret; }`;
+  `ivali` (admin, `api_token`, the existing secret) is always present via
+  mkDefault, so enabling needs no new secret. Each tokenSecret becomes a
+  0400 ivali-owned SOPS secret from secrets/web-ui.yaml; the manifest
+  (store, no secrets) lists paths only. Assertions: ≥1 operator, names,
+  no token named api_hmac_secret.
+- Unchanged by decision: the HMAC signing secret stays shared. Identity
+  comes from the token; the signature binds the request. Whether to key
+  signatures per operator (a browser GUI would otherwise need the shared
+  secret) is a design question for the GUI MR.
+- openapi.yaml: `x-ivali-role` on every operation, 403 on operator/admin
+  routes, /me, Identity schema; `TestRoles_OpenAPIDocumentsThePolicy`
+  checks both against the route table. Validated with
+  openapi-spec-validator.
+- Tests: v1_roles_test.go (policy table, every route × every role,
+  forbidden audited with no job, actor propagation incl. events, /me,
+  validateOperators, Start refusal, ParseRole, OpenAPI); commands
+  TestLoadOperators; 12 existing auth tests moved from `apiToken` to
+  operators with assertions kept (secondary token → rotation entry; deploy
+  actor now the operator, not "api"); flake check `api-operators`.
+- Live (branch binary, 127.0.0.1:18080, throwaway tokens and manifest):
+  /me for admin/viewer/operator; viewer GET /audit → 403 `forbidden`;
+  operator /audit 200; unknown token 401; a short token →
+  startup refused without quoting it. Signed forbidden POSTs were not sent
+  live (blocked by the permission system: that process could really
+  deploy); covered by unit tests.
+- Lesson from !135: run CI's exact gosec command locally (golangci-lint
+  does not enable G115/G703). Done here: clean.
+
+## API MR 3 (issue #122, !135, merged 2026-12-24)
 
 - `events.Bus` (existing, extended rather than duplicated): Emit assigns
   the id and appends to history in one critical section — history used to
@@ -145,8 +197,8 @@ MR 2, then remove; GUI embedded with go:embed later):
 | 1 (done, !126) | v1 contract: read routes under /api/v1, envelope, X-Request-ID, no error leaks, JSON 404/405, docs/api/openapi.yaml checked against the route table |
 | 1b (done, !127) | Fix finding 9 (health false negatives) |
 | 2 (done, !134) | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
-| 3 (this branch, #122) | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
-| 4 | Operator identity + roles, enforced server-side |
+| 3 (done, !135) | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
+| 4 (this branch, #123) | Operator identity + roles, enforced server-side |
 | 5+ | Enable the service on prague behind Tailscale; embedded GUI |
 
 MR 1 contents (merged):
@@ -309,10 +361,10 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge #122 (API MR 3). Operator: decide finding 12 (broad wheel polkit
-rule). Then
-the control-plane roadmap (API MR 2: durable jobs; operator decisions
-2026-12-23: GUI embedded in the `ivali` binary with `go:embed`).
+Push #123 (API MR 4) and open the MR when the operator asks. Operator:
+decide finding 12 (broad wheel polkit rule). Then API MR 5: enable the
+service on prague behind Tailscale, and the GUI embedded in the `ivali`
+binary with `go:embed` (decide per-operator request signing first).
 
 ## Relevant documents
 

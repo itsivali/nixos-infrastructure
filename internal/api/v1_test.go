@@ -30,7 +30,7 @@ func newV1TestServer() *Server {
 		generations:    &mockGenerationService{},
 		services:       &mockServiceManager{},
 		audit:          &mockAuditLogger{},
-		apiToken:       v1TestToken,
+		operators:      []Operator{{Name: "v1-admin", Role: RoleAdmin, Token: v1TestToken}},
 		allowedOrigins: []string{"http://127.0.0.1:8080"},
 		rateLimiter:    newRateLimiter(10, 100),
 	}

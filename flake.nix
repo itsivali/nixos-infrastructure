@@ -680,6 +680,21 @@
               ++ lib.optional (unguaranteed != [ ])
                 "ReadWritePaths that may not exist at start (prefix with - or create them): ${builtins.concatStringsSep " " unguaranteed}"
               ++ lib.optional (profile == null) "no ivali-api AppArmor profile"
+              # Issue #128: tailscale 1.104 takes the path as --set-path and
+              # removes a mapping with `off`; a positional path is "invalid
+              # argument format" and the Serve unit failed on the first deploy.
+              ++ (
+                let
+                  su = c.systemd.services.tailscale-serve-web-ui or { };
+                  start = su.script or "";
+                  stop = su.preStop or "";
+                in
+                lib.optional (!(lib.hasInfix "tailscale serve --bg --https=443 --set-path=/ http://127.0.0.1:${toString w.port}" start))
+                  "the Serve unit does not run `tailscale serve --bg --https=443 --set-path=/ <target>`"
+                ++ lib.optional (lib.hasInfix "--remove" (start + stop)) "the Serve unit uses --remove, which tailscale does not have"
+                ++ lib.optional (!(lib.hasInfix "tailscale serve --https=443 --set-path=/ off" stop))
+                  "the Serve unit does not turn its mapping off when stopped"
+              )
               ++ lib.concatMap
                 (d: lib.optional (!(builtins.elem d (svc.serviceConfig.InaccessiblePaths or [ ]))) "the API can read ${d}")
                 [ "-/home/ivali/.ssh" "-/home/ivali/.gnupg" ]

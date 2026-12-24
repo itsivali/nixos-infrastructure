@@ -116,21 +116,24 @@ let
           ''}
         '';
 
+        # tailscale >= 1.52 syntax (issue #128): the path is --set-path, a
+        # mapping is removed with `off`; a positional path is rejected
+        # ("invalid argument format").
         script = ''
           # Remove existing serve config for this path (idempotent)
           echo "[tailscale-serve-${name}] Removing existing serve config for ${serviceCfg.path}..."
-          tailscale serve --bg --remove ${serviceCfg.path} 2>/dev/null || true
+          tailscale serve --https=${toString serviceCfg.port} --set-path=${serviceCfg.path} off 2>/dev/null || true
 
           # Configure Tailscale Serve
           echo "[tailscale-serve-${name}] Configuring serve: ${serviceCfg.path} -> ${targetUrl}"
-          tailscale serve ${serveArgs} ${serviceCfg.path} ${targetUrl}
+          tailscale serve ${serveArgs} --set-path=${serviceCfg.path} ${targetUrl}
 
           echo "[tailscale-serve-${name}] Tailscale Serve configured successfully"
         '';
 
         preStop = ''
           echo "[tailscale-serve-${name}] Removing serve config for ${serviceCfg.path}..."
-          tailscale serve --bg --remove ${serviceCfg.path} 2>/dev/null || true
+          tailscale serve --https=${toString serviceCfg.port} --set-path=${serviceCfg.path} off 2>/dev/null || true
           echo "[tailscale-serve-${name}] Serve config removed"
         '';
       };

@@ -2,6 +2,7 @@ package events
 
 import (
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -91,7 +92,7 @@ func (s *SubscriberFunc) Handle(event Event) { s.fn(event) }
 type Bus struct {
 	subscribers []Subscriber
 	mu          sync.RWMutex
-	eventID     int64
+	eventID     uint64
 	history     []Event
 	historyCap  int
 }
@@ -136,8 +137,8 @@ func (b *Bus) Emit(eventType Type, source, message string, severity Severity, me
 	b.mu.Lock()
 	b.eventID++
 	event := Event{
-		ID:        fmt.Sprintf("%d", b.eventID),
-		Seq:       uint64(b.eventID),
+		ID:        strconv.FormatUint(b.eventID, 10),
+		Seq:       b.eventID,
 		Type:      eventType,
 		Source:    source,
 		Timestamp: time.Now(),
@@ -316,7 +317,7 @@ func (b *Bus) SubscriberCount() int {
 func (b *Bus) Since(afterSeq uint64) ([]Event, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	latest := uint64(b.eventID)
+	latest := b.eventID
 	if afterSeq >= latest {
 		return nil, true
 	}
@@ -334,5 +335,5 @@ func (b *Bus) Since(afterSeq uint64) ([]Event, bool) {
 func (b *Bus) LastSeq() uint64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return uint64(b.eventID)
+	return b.eventID
 }

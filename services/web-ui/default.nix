@@ -293,16 +293,20 @@
           PrivateTmp = true;
           ProtectSystem = "strict";
           ProtectHome = "read-only";
+          # Entries without "-" must exist at start, or systemd fails the
+          # unit at NAMESPACE before it runs (issue #126; the api-on-prague
+          # check enforces it). /var/lib/deployment (and its audit/) is a
+          # StateDirectory below; the others belong to units that may not
+          # run on this host.
           ReadWritePaths = [
             "/var/lib/deployment"
-            "/var/lib/deployment/audit"
-            "/var/lib/observability"
+            "-/var/lib/observability"
             "/run/deploy.lock"
             "/tmp"
             # Rollback writes its activation request here (gitops-activate).
             "-/var/lib/gitops-activate"
           ] ++ lib.optionals cfg.tailscaleServe [
-            "/var/lib/tailscale-metrics"
+            "-/var/lib/tailscale-metrics"
           ];
 
           # ivali-api: durable job records (issue #121).

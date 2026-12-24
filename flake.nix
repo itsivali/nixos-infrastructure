@@ -657,6 +657,15 @@
             jobs = map (j: j.job_name) c.services.prometheus.scrapeConfigs;
             profile = c.security.apparmor.policies."ivali-api".path or null;
             tokenSecrets = lib.mapAttrsToList (_: o: o.tokenSecret) (w.operators or { });
+            # A ReadWritePaths entry without "-" must exist when the unit
+            # starts, or systemd fails it at NAMESPACE (226) before it runs
+            # (issue #126: /var/lib/observability on the first deploy).
+            # Guaranteed: /tmp, the unit's own StateDirectory, a tmpfiles path.
+            stateDirs = map (d: "/var/lib/${d}") (lib.toList (svc.serviceConfig.StateDirectory or [ ]));
+            tmpfilesPaths = map (r: builtins.elemAt (lib.splitString " " r) 1)
+              (builtins.filter (r: builtins.length (lib.splitString " " r) > 1) c.systemd.tmpfiles.rules);
+            requiredRW = builtins.filter (p: !(lib.hasPrefix "-" p)) (svc.serviceConfig.ReadWritePaths or [ ]);
+            unguaranteed = builtins.filter (p: p != "/tmp" && !(builtins.elem p stateDirs) && !(builtins.elem p tmpfilesPaths)) requiredRW;
             failures =
               lib.optional (!w.enable) "the API is not enabled on prague"
               ++ lib.optional (w.address != "127.0.0.1") "the API listens on ${w.address}, not loopback"
@@ -668,6 +677,8 @@
               ++ lib.optional (!(lib.hasPrefix "/nix/store/" (env.IVALI_API_ROLLBACK_SCRIPT or "") && lib.hasSuffix "/rollback.sh" (env.IVALI_API_ROLLBACK_SCRIPT or "")))
                 "IVALI_API_ROLLBACK_SCRIPT is not the packaged rollback.sh"
               ++ lib.optional (builtins.elem "ivali-api" jobs) "Prometheus scrapes the API, which has no /metrics"
+              ++ lib.optional (unguaranteed != [ ])
+                "ReadWritePaths that may not exist at start (prefix with - or create them): ${builtins.concatStringsSep " " unguaranteed}"
               ++ lib.optional (profile == null) "no ivali-api AppArmor profile"
               ++ lib.optional (svc.serviceConfig.AppArmorProfile or null != "ivali-api") "the API unit is not confined by ivali-api"
               ++ lib.optional (!(lib.all (lib.hasPrefix "api_") tokenSecrets)) "an operator token secret is not named api_* (the profile reads only those)";

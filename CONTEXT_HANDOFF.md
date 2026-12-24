@@ -18,9 +18,7 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #123): API MR 4, operator identity + roles
-
-`feature/api-operator-identity-and-roles-enforced-server-si`
+## API MR 4 (issue #123, !136, merged 2026-12-24): operator identity + roles
 
 - Every caller is a named operator with its own bearer token and a role
   (internal/api/auth.go): `viewer` reads state, jobs and events;
@@ -213,7 +211,7 @@ MR 2, then remove; GUI embedded with go:embed later):
 | 1b (done, !127) | Fix finding 9 (health false negatives) |
 | 2 (done, !134) | Durable jobs: POST /api/v1/deployments and /rollbacks → 202 + job ID; survive restarts (interrupted ≠ succeeded); remove legacy /api/* |
 | 3 (done, !135) | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
-| 4 (this branch, #123) | Operator identity + roles, enforced server-side |
+| 4 (done, !136) | Operator identity + roles, enforced server-side |
 | 5+ | Enable the service on prague behind Tailscale; embedded GUI |
 
 MR 1 contents (merged):
@@ -376,10 +374,10 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Push #123 (API MR 4) and open the MR when the operator asks. Operator:
-decide finding 12 (broad wheel polkit rule). Then API MR 5: enable the
-service on prague behind Tailscale, and the GUI embedded in the `ivali`
-binary with `go:embed` (decide per-operator request signing first).
+Merge #124 (finding 12, polkit) when the operator asks; after its deploy,
+verify at runtime (see Finding 12). Then API MR 5: enable the service on
+prague behind Tailscale, and the GUI embedded in the `ivali` binary with
+`go:embed` (decide per-operator request signing first).
 
 ## Relevant documents
 

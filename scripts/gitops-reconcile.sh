@@ -147,6 +147,24 @@ write_deploy_state() {
 }
 
 # Print the commit SHA of the last *successful* deployment, or nothing.
+# Publish the GitOps branch head this run fetched, so the API can report
+# drift without touching a repository (finding 13, issue #135):
+# <state_dir>/desired.json = {branch, commit_sha, fetched_at}, written
+# atomically and world-readable (it holds no secrets).
+# Args: <state_dir> <branch> <sha>
+gitops_write_desired() {
+  local dir="$1" branch="$2" sha="$3" tmp
+  mkdir -p "$dir" 2>/dev/null || return 0
+  tmp="$(mktemp "$dir/.desired.XXXXXX")" || return 0
+  if jq -n --arg branch "$branch" --arg sha "$sha" --arg ts "$(date -Iseconds)" \
+    '{branch: $branch, commit_sha: $sha, fetched_at: $ts}' > "$tmp"; then
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$dir/desired.json"
+  else
+    rm -f "$tmp"
+  fi
+}
+
 # Reads the structured state written by write_deploy_state() above. A
 # "staged" deploy (installed with `nixos-rebuild boot`, active after the
 # next reboot) counts: re-staging it every cycle would only re-notify.
@@ -383,6 +401,7 @@ step_ok
 
 LOCAL="$(git rev-parse HEAD)"
 REMOTE="$(git rev-parse "origin/${BRANCH}")"
+gitops_write_desired "${DEPLOY_STATE_DIR:-/var/lib/deployment}" "$BRANCH" "$REMOTE"
 DEPLOYED="$(gitops_deployed_sha)"
 
 log "LOCAL    = ${LOCAL}"

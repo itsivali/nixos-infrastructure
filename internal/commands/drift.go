@@ -14,13 +14,14 @@ func CmdDrift(a *app.App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "drift",
 		Short: "Detect configuration drift",
-		Long: `Compare desired state (Git HEAD) with actual state (deployed generation,
-running services) and report any drift.`,
+		Long: `Compare the desired state (the GitOps branch head the reconciler last
+fetched, /var/lib/deployment/desired.json) with the deployed commit (the last
+complete or staged deploy), the running generation and services, and report
+any drift.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t := a.Term
-			repoDir := a.RootDir
 
-			svc := operations.NewDriftService(repoDir)
+			svc := operations.NewDriftService()
 			report, err := svc.Detect(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("drift detection failed: %w", err)

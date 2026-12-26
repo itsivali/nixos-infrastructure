@@ -844,6 +844,16 @@
               touch $out
             '';
 
+        # The reconciler publishes the GitOps branch head it fetched, for
+        # the API's drift report (finding 13, #135).
+        gitops-desired =
+          pkgs.runCommand "gitops-desired"
+            { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep gawk findutils jq git ]; }
+            ''
+              bash ${./tests/gitops-desired.sh} ${./scripts}/gitops-reconcile.sh
+              touch $out
+            '';
+
         # The reconciler's origin is GITOPS_REPO; a token-bearing URL left by
         # an old clone is replaced and never logged (#120).
         gitops-remote =

@@ -18,9 +18,30 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #128): Tailscale Serve unit syntax
+## In progress — this branch (issue #135): finding 13, the API's repo-derived state
 
-`bugfix/tailscale-serve-unit-uses-a-positional-path-the-11`
+`bugfix/api-reads-repo-state-from-the-operator-working-cop`
+
+- Was: drift's desired commit = `git fetch` + `rev-parse origin/main` in
+  REPO_DIR (the operator's working copy), deployed = last-deploy.json's
+  commit even when that deploy failed (else working-copy HEAD); health
+  `git_commit` and Status() without a record = working-copy HEAD.
+- Now: the reconciler publishes the branch head it fetched each run
+  (`gitops_write_desired` → /var/lib/deployment/desired.json, atomic,
+  0644). operations/deployed_state.go reads desired.json and the deployed
+  commit = the newest complete or staged deploy (last-deploy.json, else
+  history/). No git runs in drift, health or status; NewDriftService() and
+  NewHealthService() no longer take a repository. StateStaged added.
+  `ivali drift` uses the same service.
+- Tests: deployed_state_test.go (6; behavioural RED on 3: desired empty,
+  failed deploy counted as deployed, health commit from git); check
+  `gitops-desired` (8; RED: no function). Existing reconciler checks
+  unchanged and passing. The old drift tests only test a mock.
+- After deploy: desired.json appears on the reconciler's next run;
+  `ivali drift` and GET /api/v1/drift report it.
+
+## Issue #128 (!141, merged and deployed 2026-12-24): Tailscale Serve unit syntax
+
 
 - !140 (#127) deployed 2026-12-24 23:02 (+03:00): operations-web-ui is
   active and answers http://127.0.0.1:8080/api/v1/health 200. Remaining
@@ -136,7 +157,7 @@ goes in sequential MRs through `ivali flow`.
      `tailscale status --json` shows no CertDomains, and `tailscale serve
      --https=443` needs them. Without it the Serve unit fails (system
      degraded = warn, not a rollback) and the API stays loopback-only.
-- Finding 13 (not fixed; scope): the API's repo-derived data (health
+- Finding 13 (fixed in #135): the API's repo-derived data (health
   `git_commit`, drift) comes from REPO_DIR = the operator's working copy,
   not the deployed GitOps checkout; drift's `git fetch` there fails under
   ProtectHome=read-only. Pointing it at /var/lib/gitops instead would let

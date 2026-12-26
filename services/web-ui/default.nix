@@ -113,6 +113,17 @@
               Named api_*: the ivali-api AppArmor profile reads only those.
             '';
           };
+          signingKeySecret = lib.mkOption {
+            type = lib.types.nullOr (lib.types.strMatching "api_[a-z0-9_]+");
+            default = null;
+            description = ''
+              Key in secrets/web-ui.yaml holding this operator's signing key
+              (issue #134): its mutations are signed with it and verified
+              against it; it is never sent. Required for the operator and
+              admin roles; at least 32 characters, equal to no token and not
+              shared with another operator.
+            '';
+          };
         };
       });
       default = { };
@@ -140,6 +151,7 @@
     let
       cfg = config.ivali.services.webUI;
       tokenSecrets = lib.unique (lib.mapAttrsToList (_: o: o.tokenSecret) cfg.operators);
+      signingSecrets = lib.unique (lib.filter (x: x != null) (lib.mapAttrsToList (_: o: o.signingKeySecret) cfg.operators));
       # Names, roles and token paths only; the tokens stay in SOPS.
       operatorManifest = pkgs.writeText "ivali-api-operators.json" (builtins.toJSON
         (lib.mapAttrsToList
@@ -147,6 +159,8 @@
             inherit name;
             inherit (o) role;
             token_file = config.sops.secrets.${o.tokenSecret}.path;
+          } // lib.optionalAttrs (o.signingKeySecret != null) {
+            signing_key_file = config.sops.secrets.${o.signingKeySecret}.path;
           })
           cfg.operators));
     in
@@ -186,8 +200,17 @@
           message = "ivali.services.webUI.operators: names must match ^[a-z][a-z0-9_-]{0,31}$";
         }
         {
-          assertion = !(builtins.elem "api_hmac_secret" tokenSecrets);
-          message = "ivali.services.webUI.operators: a token cannot be the HMAC signing secret";
+          assertion = lib.all (o: o.role == "viewer" || o.signingKeySecret != null) (lib.attrValues cfg.operators);
+          message = "ivali.services.webUI.operators: operators and admins need a signingKeySecret (issue #134)";
+        }
+        {
+          assertion = lib.all (k: !(builtins.elem k tokenSecrets)) signingSecrets;
+          message = "ivali.services.webUI.operators: a signing key secret cannot also be a token secret";
+        }
+        {
+          assertion = builtins.length signingSecrets
+            == builtins.length (lib.filter (o: o.signingKeySecret != null) (lib.attrValues cfg.operators));
+          message = "ivali.services.webUI.operators: each operator needs its own signingKeySecret";
         }
         {
           assertion = cfg.port > 0 && cfg.port < 65536;
@@ -200,24 +223,19 @@
       ];
 
       # The primary user is always an operator (merged with any others).
+      # Its signing key is the former shared HMAC secret (issue #134).
       ivali.services.webUI.operators.ivali = lib.mapAttrs (_: lib.mkDefault) {
         role = "admin";
         tokenSecret = "api_token";
+        signingKeySecret = "api_hmac_secret";
       };
 
-      # One bearer token per operator, plus the HMAC signing secret.
-      sops.secrets = lib.genAttrs tokenSecrets
-        (_: {
-          sopsFile = ../../secrets/web-ui.yaml;
-          owner = "ivali";
-          mode = "0400";
-        }) // {
-        api_hmac_secret = {
-          sopsFile = ../../secrets/web-ui.yaml;
-          owner = "ivali";
-          mode = "0400";
-        };
-      };
+      # Each operator's bearer token and signing key.
+      sops.secrets = lib.genAttrs (tokenSecrets ++ signingSecrets) (_: {
+        sopsFile = ../../secrets/web-ui.yaml;
+        owner = "ivali";
+        mode = "0400";
+      });
 
       systemd.services.operations-web-ui = {
         description = "Operations Web UI API Server";
@@ -241,7 +259,6 @@
           REPO_DIR = cfg.repoPath;
           API_ADDR = "${cfg.address}:${toString cfg.port}";
           IVALI_API_OPERATORS_FILE = "${operatorManifest}";
-          IVALI_API_HMAC_FILE = config.sops.secrets.api_hmac_secret.path;
         };
 
         preStart = ''

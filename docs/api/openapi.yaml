@@ -17,7 +17,10 @@ info:
       `/api/v1/health`. Each token belongs to a named operator (issue #123).
       Mutating (POST) routes also need the HMAC signature v2 headers
       (X-Request-Timestamp, X-Request-Nonce, X-Request-Signature) described
-      in `ivali api --help`.
+      in `ivali api --help`, computed with the calling operator's own
+      signing key (issue #134). The key is never sent; a signature made
+      with another operator's key, or with the bearer token, is refused
+      (401) and audited. The role check comes first (403).
     * Authorization: each operation's minimum role is `x-ivali-role`.
       `viewer` reads state, jobs and events; `operator` also restarts
       allowlisted services and reads the audit log; `admin` also deploys and

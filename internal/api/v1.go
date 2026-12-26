@@ -86,9 +86,7 @@ func routeMatches(pattern, path string) bool {
 func (s *Server) registerV1(mux *http.ServeMux) {
 	for _, rt := range v1Routes {
 		h := func(w http.ResponseWriter, r *http.Request) { rt.Handle(s, w, r) }
-		if rt.Role > RoleNone {
-			h = s.requireAuth(s.requireRole(rt.Role, h))
-		}
+		h = s.guard(rt.Role, rt.Method, h)
 		mux.HandleFunc(rt.Method+" "+rt.Path, h)
 	}
 	// Everything else, including the removed unversioned /api/* routes:

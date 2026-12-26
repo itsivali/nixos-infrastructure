@@ -18,9 +18,34 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #128): Tailscale Serve unit syntax
+## In progress — this branch (issue #134): API MR 6, each operator signs its own mutations
 
-`bugfix/tailscale-serve-unit-uses-a-positional-path-the-11`
+`feature/api-each-operator-signs-mutations-with-their-own-k`
+
+- Operator decision 2026-12-26: per-operator signing for deploy and
+  rollback (and restarts). Each operator/admin has a signing key
+  (`ivali.services.webUI.operators.<name>.signingKeySecret`, api_*) that
+  is never sent; POSTs are verified with the caller's own key
+  (requireSignature, after requireAuth and requireRole: `guard`). Another
+  operator's key, the old shared secret or the bearer token → 401, audited
+  with the operator's name. A leaked token alone can no longer mutate.
+- The shared HMAC secret is gone (Config.HMACSecret, IVALI_API_HMAC_FILE,
+  IVALI_API_HMAC_TOKEN). `ivali` keeps signing with the same secret
+  (`api_hmac_secret` is now its signingKeySecret), so no new secret is
+  needed to deploy this.
+- Validation (Start and Nix assertions): operator/admin need a key; key ≥
+  32 characters, equal to no token, not shared across operators (rotation
+  entries of one operator share it). Viewers have none.
+- Tests: v1_signing_test.go (own key 202; another's key 401 + audit, no
+  job; token or unsigned 401; role first 403; key validation); roles/jobs/
+  server tests moved to per-operator keys with every assertion kept
+  (TestValidateOperators: admins now carry keys so each bad case still
+  fails for its own reason); TestLoadOperators (signing_key_file);
+  `api-operators` (ivali's signing_key_file = api_hmac_secret, viewer none,
+  no shared secret; RED first); assertions exercised with bad inputs.
+
+## Issue #128 (!141, merged and deployed 2026-12-24): Tailscale Serve unit syntax
+
 
 - !140 (#127) deployed 2026-12-24 23:02 (+03:00): operations-web-ui is
   active and answers http://127.0.0.1:8080/api/v1/health 200. Remaining
@@ -338,7 +363,8 @@ MR 2, then remove; GUI embedded with go:embed later):
 | 3 (done, !135) | GET /api/v1/events (SSE): job progress/logs, heartbeats, Last-Event-ID |
 | 4 (done, !136) | Operator identity + roles, enforced server-side |
 | 5 (done, !138; start fix #126) | Enable the service on prague behind Tailscale Serve |
-| 6 | Embedded GUI (go:embed); decide per-operator request signing first |
+| 6 (this branch, #134) | Per-operator request signing (operator decision 2026-12-26) |
+| 7 | Embedded GUI (go:embed) |
 
 MR 1 contents (merged):
 - `internal/api/v1.go`: `v1Routes` (single table for mux, 404/405 and the
@@ -500,11 +526,13 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Merge #127 (prague retries the failing deploy every timer run until
-then). After its deploy: `systemctl status operations-web-ui
-tailscale-serve-web-ui`; `curl https://prague.codlet-trench.ts.net/api/v1/health`
-(tailnet HTTPS is enabled, CertDomains = prague.codlet-trench.ts.net).
-Verify finding 12 (polkit) at runtime. Then API MR 6: the GUI.
+Open MRs awaiting merge (2026-12-26): !142 foot [colors-dark], !143 keep
+awake, !144 Syncthing identity, !145 LocalSend, !146 GRUB theme, and this
+one (#134). !144 and !145 both add a check before `shell-prompt` in
+flake.nix: rebase the second. Then: finding 13 (read-only repo state for
+the API), an ix-based AppArmor profile tested under NoNewPrivileges, API
+MR 7 (the embedded GUI). Operator: re-pair the phone in Syncthing with
+prague's new ID KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL.
 
 ## Relevant documents
 

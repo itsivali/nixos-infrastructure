@@ -274,6 +274,11 @@ in
   ivali.services.nginx.enable = true;
 
   ############################################################################
+  # POWER: never sleep (issue #130; GitOps host and CI runner)
+  ############################################################################
+  ivali.hardware.keepAwake.enable = true;
+
+  ############################################################################
   # CONTROL-PLANE API (issue #125): loopback only, reached over the tailnet
   # through Tailscale Serve (HTTPS, no Funnel, no open port). Named
   # operators and roles: ivali.services.webUI.operators (default: ivali,

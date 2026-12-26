@@ -29,7 +29,7 @@ duplicates rows.
 | Compositor config | `~/.config/hypr/hyprland.lua` (Nix, read-only) | `home/hyprland` |
 | Shell, bar, launcher, notifications, OSD | Caelestia (Quickshell) | `home/caelestia` |
 | Lock screen | Caelestia (`ext-session-lock`, PAM `passwd`) | fork `modules/lock` |
-| Idle (lock / DPMS / suspend timers) | Caelestia `IdleMonitors` (no hypridle) | fork `modules/IdleMonitors.qml` |
+| Idle (lock / DPMS timers; its suspend is refused: prague never sleeps, `hardware/keep-awake.nix`, #130) | Caelestia `IdleMonitors` (no hypridle) | fork `modules/IdleMonitors.qml` |
 | Lock before suspend | Caelestia, via logind `PrepareForSleep` | fork |
 | Polkit agent | `hyprpolkitagent` user service | `home/caelestia` |
 | Clipboard | `caelestia clipboard` (cliphist + fuzzel); `cliphist` store service | `home/caelestia` |

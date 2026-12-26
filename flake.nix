@@ -987,6 +987,22 @@
               touch $out
             '';
 
+        # No file contains a string shaped like a real access token (#140).
+        # GitHub push protection rejects the whole push for one (the GitLab
+        # → GitHub mirror stalled from 2026-12-24 on a test fixture), so
+        # fixtures build fake tokens at runtime. Only file names are printed.
+        no-token-literals =
+          pkgs.runCommand "no-token-literals" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
+            t='[A-Za-z0-9_-]'
+            pat="(^|[^A-Za-z0-9_-])(glpat-$t{20}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})([^A-Za-z0-9_-]|$)"
+            if hits=$(grep -rlE --exclude-dir=.git "$pat" ${./.}); then
+              echo "token-shaped literals (GitHub push protection would block the mirror):"
+              echo "$hits" | sed 's|^/nix/store/[^/]*/||'
+              exit 1
+            fi
+            touch $out
+          '';
+
         # The reconciler publishes the GitOps branch head it fetched, for
         # the API's drift report (finding 13, #135).
         gitops-desired =

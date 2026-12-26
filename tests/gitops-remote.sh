@@ -33,7 +33,10 @@ check() { # check <desc> <expected> <actual>
 
 want="git@gitlab.com:willisivali/nixos-infrastructure.git"
 git init --quiet "$tmp/repo"
-git -C "$tmp/repo" remote add origin "https://oauth2:glpat-DEADdeadDEADdead1234@gitlab.com/willisivali/nixos-infrastructure.git"
+# A real-shaped fake token, built at runtime: a literal one in the source
+# makes GitHub push protection reject the mirror push (#140).
+fake_token="glpat-$(printf 'DEAD%.0s' 1 2 3 4 5)"
+git -C "$tmp/repo" remote add origin "https://oauth2:${fake_token}@gitlab.com/willisivali/nixos-infrastructure.git"
 
 gitops_ensure_remote "$tmp/repo" "$want" > "$tmp/out.log" 2>&1
 check "origin points at GITOPS_REPO" "$want" "$(git -C "$tmp/repo" remote get-url origin)"

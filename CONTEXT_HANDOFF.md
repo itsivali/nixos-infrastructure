@@ -18,9 +18,26 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #136): Syncthing dials the phone by name
+## In progress — this branch (issue #137): Syncthing over home Wi-Fi
 
-`bugfix/syncthing-dials-the-phone-at-a-stale-tailnet-ip-us`
+`feature/syncthing-over-home-wi-fi-22000-and-local-discover` (stacked on
+!155's branch; merge !155 first)
+
+- Operator decision 2026-12-26: the phone syncs on home Wi-Fi with
+  Tailscale off. wlp2s0 opens 22000/tcp (sync), 22000/udp (QUIC) and
+  21027/udp (local discovery), beside LocalSend's 53317. The GUI (8384)
+  stays tailnet-only; relays and NAT stay off.
+- Why it never connected on the LAN: the phone (192.168.100.24) found
+  prague at 192.168.100.26:22000, which the firewall dropped (22000 was
+  tailscale0-only). The phone dialling prague over the tailnet also never
+  reached Syncthing (no connection, no pending device); not yet explained:
+  the tailnet ACL is unreadable without root, refused connections are not
+  logged. Ask the operator to confirm the phone's ID in Möbius is GPR4LQE…
+  (the newest in history, ef975c0; an older plan had BMSAYQK…).
+- Check `syncthing`: the three ports on wlp2s0, never 8384 there, local
+  discovery not disabled (RED: three failures; GREEN).
+
+## Issue #136 (!155): Syncthing dials the phone by name
 
 - The operator re-paired the phone (2026-12-26); it still did not connect.
   Its Tailscale had been offline 67 days and came back as a new node
@@ -566,8 +583,8 @@ tailscale0; API up with ivali's own signing key, unsigned POST 401;
 desired.json written and `ivali drift` reports desired = deployed. GRUB
 theme shows at the next reboot (untested on hardware).
 
-After this MR deploys: Syncthing connects to the phone (Möbius open in the
-foreground). Then, each its own MR: drift's hardcoded critical-service list
+After !155 and #137 deploy: Syncthing connects to the phone on home Wi-Fi
+(Möbius open in the foreground). Then, each its own MR: drift's hardcoded critical-service list
 names grafana-server (not on prague), so overall_drift is always true;
 deployment-health.sh cannot write /var/lib/deployment-health/
 last-results.json (root-owned, the reconciler runs as ivali); an ix-based

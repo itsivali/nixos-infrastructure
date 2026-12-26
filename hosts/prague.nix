@@ -154,10 +154,10 @@
             compression = "metadata";
           };
 
-          # iPhone (tailnet node iphone183). Relays and NAT are off and the
-          # ports are tailnet-only, so dial it on the tailnet, by its MagicDNS
-          # name: its IP changes when the node re-registers (issue #136).
-          # Dynamic discovery stays as a fallback.
+          # iPhone (tailnet node iphone183). Relays and NAT are off, so dial
+          # it on the tailnet by its MagicDNS name: its IP changes when the
+          # node re-registers (issue #136). Dynamic covers home Wi-Fi via
+          # local discovery (issue #137).
           phone = {
             id = "GPR4LQE-Y2ZKYZQ-FE32FUC-IW2ZAF2-XM3F6MH-YZIKRZP-AIAWACX-TPZ5CA6";
             addresses = [
@@ -257,10 +257,20 @@
       openFirewall = false;
     };
 
-    # (53317 on tailscale0 is in the tailnet ingress block below.)
+    # Home Wi-Fi: LocalSend (53317) and Syncthing, so the phone syncs on the
+    # LAN with Tailscale off (issue #137): 22000 tcp (sync), 22000 udp
+    # (QUIC), 21027 udp (local discovery). The Syncthing GUI stays
+    # tailnet-only. (The tailnet ports are in the ingress block below.)
     networking.firewall.interfaces.wlp2s0 = {
-      allowedTCPPorts = [ 53317 ];
-      allowedUDPPorts = [ 53317 ];
+      allowedTCPPorts = [
+        22000
+        53317
+      ];
+      allowedUDPPorts = [
+        21027
+        22000
+        53317
+      ];
     };
 
     ##########################################################################

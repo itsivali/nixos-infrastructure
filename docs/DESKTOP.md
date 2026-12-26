@@ -47,6 +47,20 @@ duplicates rows.
 Home Manager's `wayland.windowManager.hyprland` module is not used, because
 its systemd integration would compete with UWSM.
 
+
+## Boot menu (GRUB, issue #133)
+
+`boot/_grub-theme.nix`: the Catppuccin Mocha NixOS wallpaper with a Mokka
+panel holding the host name, the entries (NixOS, all configurations,
+Memtest86+, Reboot, Power off), the countdown and the key hints, at the
+panel's native 1366x768. Rendered by GRUB itself under QEMU (1360x768, the
+closest VBE mode there):
+
+![GRUB boot menu](images/grub-menu.png)
+
+The `grub-theme` check validates what GRUB needs to load it: theme.txt at
+the theme root, 8-bit RGB/RGBA PNGs, fonts whose pf2 names match.
+
 ## 2. Session and login flow
 
 1. `greetd` runs `tuigreet` on tty1. It offers exactly one session,

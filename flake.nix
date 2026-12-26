@@ -509,6 +509,35 @@
           else
             pkgs.runCommand "keep-awake" { } "touch $out";
 
+        # Syncthing on prague (issue #131): the declared "prague" device is
+        # this host's real identity (the fresh install regenerated its keys;
+        # the old ID left every folder shared with a device that never
+        # connects), the device list is declarative, and the phone is dialled
+        # at its tailnet address (relays and NAT stay off; ports and the GUI
+        # only on tailscale0).
+        syncthing =
+          let
+            c = nixosConfigurations.prague.config;
+            st = c.services.syncthing;
+            devs = st.settings.devices;
+            tsIf = c.networking.firewall.interfaces.tailscale0 or { };
+            failures =
+              lib.optional (devs.prague.id != "KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL")
+                "the prague device is not this host's Syncthing identity"
+              ++ lib.optional (!st.overrideDevices) "devices are not declarative (overrideDevices = false keeps stale entries)"
+              ++ lib.optional (!(builtins.elem "tcp://100.123.158.47:22000" (lib.toList (devs.phone.addresses or [ ]))))
+                "the phone is not dialled at its tailnet address"
+              ++ lib.optional (!(builtins.elem "dynamic" (lib.toList (devs.phone.addresses or [ ])))) "the phone lost dynamic discovery"
+              ++ lib.optional st.openDefaultPorts "Syncthing ports are open on every interface"
+              ++ lib.optional (st.settings.options.relaysEnabled or true) "relays are enabled"
+              ++ lib.optional (!(builtins.elem 22000 (tsIf.allowedTCPPorts or [ ]))) "22000/tcp is not open on tailscale0"
+              ++ lib.optional (builtins.elem 8384 c.networking.firewall.allowedTCPPorts) "the GUI port is open on every interface";
+          in
+          if failures != [ ] then
+            throw "syncthing: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "syncthing" { } "touch $out";
+
         # The zsh prompt (home/shell/core/prompt.nix, issue #110): rendered
         # from the exact starship.toml Home Manager installs. Its colours
         # come from theme/mokka only: the palette must equal the Mokka

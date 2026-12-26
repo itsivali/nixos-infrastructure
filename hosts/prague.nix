@@ -154,14 +154,15 @@
             compression = "metadata";
           };
 
-          # iPhone (tailnet node iphone183, 100.123.158.47). Relays and NAT
-          # are off and the ports are tailnet-only, so dial its tailnet
-          # address; dynamic discovery stays as a fallback.
+          # iPhone (tailnet node iphone183). Relays and NAT are off and the
+          # ports are tailnet-only, so dial it on the tailnet, by its MagicDNS
+          # name: its IP changes when the node re-registers (issue #136).
+          # Dynamic discovery stays as a fallback.
           phone = {
             id = "GPR4LQE-Y2ZKYZQ-FE32FUC-IW2ZAF2-XM3F6MH-YZIKRZP-AIAWACX-TPZ5CA6";
             addresses = [
-              "tcp://100.123.158.47:22000"
-              "quic://100.123.158.47:22000"
+              "tcp://iphone183.codlet-trench.ts.net:22000"
+              "quic://iphone183.codlet-trench.ts.net:22000"
               "dynamic"
             ];
             compression = "metadata";

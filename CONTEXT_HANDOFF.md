@@ -18,9 +18,21 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #135): finding 13, the API's repo-derived state
+## In progress — this branch (issue #136): Syncthing dials the phone by name
 
-`bugfix/api-reads-repo-state-from-the-operator-working-cop`
+`bugfix/syncthing-dials-the-phone-at-a-stale-tailnet-ip-us`
+
+- The operator re-paired the phone (2026-12-26); it still did not connect.
+  Its Tailscale had been offline 67 days and came back as a new node
+  address (100.123.158.47 → 100.120.252.65); prague dialled the pinned old
+  IP. Relays are off and 22000 is tailnet-only, so nothing else reached it.
+- Fix: the phone's addresses are `tcp://` and `quic://`
+  iphone183.codlet-trench.ts.net:22000 (+ dynamic). Verified the stub
+  resolver Syncthing uses (127.0.0.53) answers it with the current IP.
+- Check `syncthing`: dialled at the MagicDNS name and never at a raw
+  100.x IP (RED: both failures; GREEN).
+
+## Issue #135 (!154, merged and deployed 2026-12-26, generation 40): finding 13, the API's repo-derived state
 
 - Was: drift's desired commit = `git fetch` + `rev-parse origin/main` in
   REPO_DIR (the operator's working copy), deployed = last-deploy.json's
@@ -546,16 +558,22 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-!142–!148 merge in order on 2026-12-26 (!143–!148 restacked on main as the
-`*-r` branches: each added a check at the same place in flake.nix). After
-GitOps deploys them, verify: foot starts without an error; sleep.conf and
-logind settings active; Syncthing devices updated; LocalSend 53317 open on
-wlp2s0 and tailscale0 only; GRUB shows the theme on the next reboot;
-/var/lib/deployment/desired.json appears and `ivali drift` reports it;
-signed POSTs still work with ivali's key. Then: an ix-based AppArmor
-profile tested under NoNewPrivileges, API MR 7 (the embedded GUI).
-Operator: re-pair the phone in Syncthing with prague's new ID
-KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL.
+!142–!154 are merged and deployed (generation 40, a581051, health passed).
+Verified on prague: foot --check-config passes; sleep.conf and logind
+settings (logind applies the lid setting at the next reboot; CanSuspend=no
+already); Syncthing identity KET74HL…; LocalSend 53317 only on wlp2s0 and
+tailscale0; API up with ivali's own signing key, unsigned POST 401;
+desired.json written and `ivali drift` reports desired = deployed. GRUB
+theme shows at the next reboot (untested on hardware).
+
+After this MR deploys: Syncthing connects to the phone (Möbius open in the
+foreground). Then, each its own MR: drift's hardcoded critical-service list
+names grafana-server (not on prague), so overall_drift is always true;
+deployment-health.sh cannot write /var/lib/deployment-health/
+last-results.json (root-owned, the reconciler runs as ivali); an ix-based
+AppArmor profile tested under NoNewPrivileges; API MR 7 (embedded GUI).
+Local `main` carries a stray old copy of #121 (be3908f, merged as 7282aae):
+base new branches on gitlab/main.
 
 ## Relevant documents
 

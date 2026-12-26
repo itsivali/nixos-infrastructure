@@ -824,9 +824,10 @@
                   let sec = secret n; in
                   lib.optional (sec == null || sec.owner != "ivali" || sec.mode != "0400")
                     "secret ${n} is not 0400 owned by the service user")
-                [ "api_token" "api_token_ci" ]
+                [ "api_token" "api_token_ci" "api_hmac_secret" ]
               ++ lib.optional (env ? IVALI_API_TOKEN_FILE || env ? IVALI_API_TOKEN) "the single shared API token is still configured"
-              ++ lib.optional (!(env ? IVALI_API_HMAC_FILE)) "the HMAC signing secret is no longer configured";
+              # Issue #134: each operator signs with its own key; no shared secret.
+              ++ lib.optional (env ? IVALI_API_HMAC_FILE || env ? IVALI_API_HMAC_TOKEN) "a shared HMAC secret is still configured";
           in
           if failures != [ ] then
             throw "api-operators: ${builtins.concatStringsSep "; " failures}"
@@ -835,12 +836,13 @@
           # derivation at evaluation).
             pkgs.runCommand "api-operators" { nativeBuildInputs = [ pkgs.jq ]; } ''
               m=${manifest}
-              jq -e 'length == 2 and all(.[]; keys == ["name", "role", "token_file"])' "$m" >/dev/null ||
-                { echo "manifest entries are not exactly {name, role, token_file}:"; cat "$m"; exit 1; }
-              jq -e --arg f ${(secret "api_token").path} '.[] | select(.name == "ivali" and .role == "admin" and .token_file == $f)' "$m" >/dev/null ||
-                { echo "ivali is not admin with the api_token secret"; exit 1; }
-              jq -e --arg f ${(secret "api_token_ci").path} '.[] | select(.name == "ci" and .role == "viewer" and .token_file == $f)' "$m" >/dev/null ||
-                { echo "ci is not a viewer with its own secret"; exit 1; }
+              jq -e 'length == 2 and all(.[]; (keys - ["signing_key_file"]) == ["name", "role", "token_file"])' "$m" >/dev/null ||
+                { echo "manifest entries are not {name, role, token_file[, signing_key_file]}:"; cat "$m"; exit 1; }
+              jq -e --arg f ${(secret "api_token").path} --arg k ${(secret "api_hmac_secret").path} \
+                '.[] | select(.name == "ivali" and .role == "admin" and .token_file == $f and .signing_key_file == $k)' "$m" >/dev/null ||
+                { echo "ivali is not admin with the api_token secret and its own signing key (api_hmac_secret)"; exit 1; }
+              jq -e --arg f ${(secret "api_token_ci").path} '.[] | select(.name == "ci" and .role == "viewer" and .token_file == $f and (has("signing_key_file") | not))' "$m" >/dev/null ||
+                { echo "ci is not a viewer with its own token and no signing key"; exit 1; }
               touch $out
             '';
 

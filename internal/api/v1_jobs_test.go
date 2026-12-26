@@ -26,7 +26,7 @@ const v1TestHMAC = "v1-test-hmac-secret"
 func newV1JobsServer(t *testing.T) *Server {
 	t.Helper()
 	s := newV1TestServer()
-	s.hmacSecret = v1TestHMAC
+	s.operators[0].SigningKey = v1TestHMAC // v1-admin signs its own mutations (#134)
 	m, err := jobs.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

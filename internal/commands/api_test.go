@@ -38,8 +38,11 @@ func TestLoadOperators(t *testing.T) {
 		return p
 	}
 	adminTok := write("admin", strings.Repeat("a", 40)+"\n")
+	adminKey := write("admin-key", strings.Repeat("k", 40)+"\n")
 	viewTok := write("view", strings.Repeat("v", 40))
-	manifest := write("ops.json", `[{"name":"ivali","role":"admin","token_file":"`+adminTok+`"},`+
+	// Operators and admins sign with their own key (issue #134); viewers
+	// have none.
+	manifest := write("ops.json", `[{"name":"ivali","role":"admin","token_file":"`+adminTok+`","signing_key_file":"`+adminKey+`"},`+
 		`{"name":"ci","role":"viewer","token_file":"`+viewTok+`"}]`)
 
 	ops, err := loadOperators(manifest)
@@ -47,7 +50,8 @@ func TestLoadOperators(t *testing.T) {
 		t.Fatalf("loadOperators: %v", err)
 	}
 	if len(ops) != 2 || ops[0].Name != "ivali" || ops[0].Role != api.RoleAdmin || ops[0].Token != strings.Repeat("a", 40) ||
-		ops[1].Name != "ci" || ops[1].Role != api.RoleViewer || ops[1].Token != strings.Repeat("v", 40) {
+		ops[1].Name != "ci" || ops[1].Role != api.RoleViewer || ops[1].Token != strings.Repeat("v", 40) ||
+		ops[0].SigningKey != strings.Repeat("k", 40) || ops[1].SigningKey != "" {
 		t.Errorf("loadOperators = %+v", ops)
 	}
 
@@ -56,6 +60,8 @@ func TestLoadOperators(t *testing.T) {
 		"unknown role":       `[{"name":"ivali","role":"root","token_file":"` + adminTok + `"}]`,
 		"unknown field":      `[{"name":"ivali","role":"admin","token":"inline","token_file":"` + adminTok + `"}]`,
 		"empty token file":   `[{"name":"ivali","role":"admin","token_file":"` + write("empty", "\n") + `"}]`,
+		"missing key file":   `[{"name":"ivali","role":"admin","token_file":"` + adminTok + `","signing_key_file":"` + filepath.Join(dir, "nokey") + `"}]`,
+		"empty key file":     `[{"name":"ivali","role":"admin","token_file":"` + adminTok + `","signing_key_file":"` + write("emptykey", "") + `"}]`,
 		"not json":           `nope`,
 	} {
 		if _, err := loadOperators(write("bad.json", content)); err == nil {

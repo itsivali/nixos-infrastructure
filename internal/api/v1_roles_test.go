@@ -23,8 +23,9 @@ import (
 // deployment records.
 
 const (
-	viewerToken   = "viewer-token-0123456789abcdef0123456789"
-	operatorToken = "operator-token-0123456789abcdef012345678"
+	viewerToken    = "viewer-token-0123456789abcdef0123456789"
+	operatorToken  = "operator-token-0123456789abcdef012345678"
+	ottoSigningKey = "otto-signing-key-0123456789abcdef01234567"
 )
 
 func newRolesServer(t *testing.T) (*Server, *recordingAudit) {
@@ -32,7 +33,7 @@ func newRolesServer(t *testing.T) (*Server, *recordingAudit) {
 	s := newV1JobsServer(t)
 	s.operators = append(s.operators,
 		Operator{Name: "vera", Role: RoleViewer, Token: viewerToken},
-		Operator{Name: "otto", Role: RoleOperator, Token: operatorToken},
+		Operator{Name: "otto", Role: RoleOperator, Token: operatorToken, SigningKey: ottoSigningKey},
 	)
 	a := &recordingAudit{}
 	s.audit = a
@@ -61,7 +62,8 @@ func (a *recordingAudit) all() []operations.AuditEntry {
 	return append([]operations.AuditEntry(nil), a.entries...)
 }
 
-// rolesDo sends a request as the holder of token; POSTs are signed.
+// rolesDo sends a request as the holder of token; POSTs are signed with
+// that operator's own key (issue #134; viewers have none).
 func rolesDo(t *testing.T, s *Server, method, path, token string) *httptest.ResponseRecorder {
 	t.Helper()
 	var body *strings.Reader
@@ -75,7 +77,9 @@ func rolesDo(t *testing.T, s *Server, method, path, token string) *httptest.Resp
 	req.Header.Set("Authorization", "Bearer "+token)
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
-		signRequest(t, req, v1TestHMAC)
+		if key := map[string]string{v1TestToken: v1TestHMAC, operatorToken: ottoSigningKey}[token]; key != "" {
+			signRequest(t, req, key)
+		}
 	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, req)
@@ -262,8 +266,9 @@ func TestMe_ReturnsTheCaller(t *testing.T) {
 func TestValidateOperators(t *testing.T) {
 	long := func(c string) string { return strings.Repeat(c, 32) }
 	ok := []Operator{
-		{Name: "ivali", Role: RoleAdmin, Token: long("a")},
-		{Name: "ivali", Role: RoleAdmin, Token: long("b")}, // rotation: two tokens, one operator
+		// Admins sign their mutations (issue #134); rotation entries share the key.
+		{Name: "ivali", Role: RoleAdmin, Token: long("a"), SigningKey: long("k")},
+		{Name: "ivali", Role: RoleAdmin, Token: long("b"), SigningKey: long("k")}, // rotation: two tokens, one operator
 		{Name: "ci-bot", Role: RoleViewer, Token: long("c")},
 	}
 	if err := validateOperators(ok); err != nil {
@@ -272,11 +277,11 @@ func TestValidateOperators(t *testing.T) {
 	bad := map[string][]Operator{
 		"empty":            nil,
 		"short token":      {{Name: "ivali", Role: RoleAdmin, Token: "tiny-q7x"}},
-		"shared token":     {{Name: "a", Role: RoleAdmin, Token: long("a")}, {Name: "b", Role: RoleViewer, Token: long("a")}},
+		"shared token":     {{Name: "a", Role: RoleAdmin, Token: long("a"), SigningKey: long("k")}, {Name: "b", Role: RoleViewer, Token: long("a")}},
 		"bad name":         {{Name: "Ivali Admin", Role: RoleAdmin, Token: long("a")}},
 		"empty name":       {{Name: "", Role: RoleAdmin, Token: long("a")}},
 		"no role":          {{Name: "ivali", Role: RoleNone, Token: long("a")}},
-		"conflicting role": {{Name: "ivali", Role: RoleAdmin, Token: long("a")}, {Name: "ivali", Role: RoleViewer, Token: long("b")}},
+		"conflicting role": {{Name: "ivali", Role: RoleAdmin, Token: long("a"), SigningKey: long("k")}, {Name: "ivali", Role: RoleViewer, Token: long("b")}},
 	}
 	for name, ops := range bad {
 		err := validateOperators(ops)

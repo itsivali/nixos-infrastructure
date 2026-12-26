@@ -50,13 +50,17 @@ func ParseRole(s string) (Role, error) {
 	return RoleNone, fmt.Errorf("unknown role %q (want viewer, operator or admin)", s)
 }
 
-// Operator is one credential: a name, a role and a bearer token. One
-// operator may hold two tokens while rotating (two entries, same name and
-// role).
+// Operator is one credential: a name, a role, a bearer token and, for
+// roles that mutate, a signing key (issue #134). The token travels with
+// every request; the signing key never does: it only computes the request
+// signature, so a leaked token alone cannot deploy, roll back or restart.
+// One operator may hold two tokens while rotating (two entries, same name,
+// role and signing key).
 type Operator struct {
-	Name  string
-	Role  Role
-	Token string
+	Name       string
+	Role       Role
+	Token      string
+	SigningKey string
 }
 
 // minTokenLen is the shortest bearer token accepted (e.g. 32 random hex
@@ -67,8 +71,10 @@ var operatorName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // validateOperators checks a credential set: at least one; names
 // ^[a-z][a-z0-9_-]{0,31}$; a real role; tokens of at least minTokenLen
-// characters, never shared between entries; one role per name. Errors
-// never quote a token.
+// characters, never shared between entries; one role per name; a signing
+// key of at least minTokenLen characters for every operator and admin,
+// equal to no token and shared with no other operator. Errors never quote
+// a secret.
 func validateOperators(ops []Operator) error {
 	if len(ops) == 0 {
 		return fmt.Errorf("no operators configured")
@@ -93,14 +99,33 @@ func validateOperators(ops []Operator) error {
 				return fmt.Errorf("operators %s and %s share a token", other.Name, op.Name)
 			}
 		}
+		if op.Role >= RoleOperator && op.SigningKey == "" {
+			return fmt.Errorf("operator %s (%s) has no signing key", op.Name, op.Role)
+		}
+		if op.SigningKey == "" {
+			continue
+		}
+		if len(op.SigningKey) < minTokenLen {
+			return fmt.Errorf("operator %s: signing key shorter than %d characters", op.Name, minTokenLen)
+		}
+		for j, other := range ops {
+			if subtle.ConstantTimeCompare([]byte(op.SigningKey), []byte(other.Token)) == 1 {
+				return fmt.Errorf("operator %s: signing key equals the token of %s", op.Name, other.Name)
+			}
+			if j != i && other.Name != op.Name && subtle.ConstantTimeCompare([]byte(op.SigningKey), []byte(other.SigningKey)) == 1 {
+				return fmt.Errorf("operators %s and %s share a signing key", op.Name, other.Name)
+			}
+		}
 	}
 	return nil
 }
 
-// identity is the authenticated caller of a request.
+// identity is the authenticated caller of a request. signingKey verifies
+// its mutations and is never serialised.
 type identity struct {
-	Name string `json:"name"`
-	Role Role   `json:"role"`
+	Name       string `json:"name"`
+	Role       Role   `json:"role"`
+	signingKey string
 }
 
 type identityKey struct{}
@@ -148,6 +173,37 @@ func (s *Server) requireRole(min Role, next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// requireSignature verifies a mutating request's signature (contract v2)
+// with the caller's own signing key (issue #134); refused → 401, audited
+// with the operator's name. Without operators (--insecure) there is
+// nothing to verify against.
+func (s *Server) requireSignature(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if len(s.operators) > 0 {
+			c := callerOf(r)
+			if err := s.verifyRequestSignature(r, c.signingKey); err != nil {
+				s.auditAuthFailure(r, fmt.Sprintf("invalid request signature from %s: %v", c.Name, err))
+				s.fail(w, r, http.StatusUnauthorized, "unauthorized", "invalid request signature")
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
+// guard is a route's full chain: authenticate the token (requireAuth),
+// check the role (requireRole), then, for a mutation, verify the caller's
+// own signature (requireSignature). RoleNone is public.
+func (s *Server) guard(min Role, method string, h http.HandlerFunc) http.HandlerFunc {
+	if min == RoleNone {
+		return h
+	}
+	if method != http.MethodGet {
+		h = s.requireSignature(h)
+	}
+	return s.requireAuth(s.requireRole(min, h))
 }
 
 // GET /api/v1/me — the caller's name and role, so a client can show only

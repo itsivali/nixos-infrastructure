@@ -44,8 +44,7 @@ type Server struct {
 	followUnit func(ctx context.Context, unit string, since time.Time, line func(string))
 
 	// Security
-	operators      []Operator // issue #123; validated by Start
-	hmacSecret     string
+	operators      []Operator // issues #123/#134; validated by Start
 	allowedOrigins []string
 	rateLimiter    *rateLimiter
 	insecure       bool
@@ -62,13 +61,7 @@ type Config struct {
 	RepoDir string
 	// Operators are the callers: name, role and bearer token each
 	// (issue #123). Start refuses an invalid set (validateOperators).
-	Operators []Operator
-	// HMACSecret verifies the HMAC-SHA256 signature (contract v2) that every
-	// mutating request must carry: over
-	// "<METHOD>\n<path>\n<unix-ts>\n<nonce>\n<hex sha256(body)>", in
-	// X-Request-Timestamp, X-Request-Nonce and X-Request-Signature; see
-	// verifyRequestSignature.
-	HMACSecret     string
+	Operators      []Operator
 	AllowedOrigins []string
 	// Insecure allows the server to start without operators; every caller
 	// is then "insecure" with the admin role. When false and Operators is
@@ -190,7 +183,6 @@ func NewServer(cfg Config) *Server {
 		services:       operations.NewServiceManager(),
 		audit:          audit,
 		operators:      cfg.Operators,
-		hmacSecret:     cfg.HMACSecret,
 		allowedOrigins: allowedOrigins,
 		rateLimiter:    newRateLimiter(10, 100), // 10 req/s, burst of 100
 		insecure:       cfg.Insecure,
@@ -251,8 +243,8 @@ func (s *Server) Handler() http.Handler {
 
 // requireAuth wraps a handler with authentication: the bearer token must
 // be an operator's, and the request then carries that operator as its
-// caller (callerOf). Mutating (non-GET) requests must additionally carry an
-// HMAC-SHA256 request signature. Authorization is requireRole's.
+// caller (callerOf). Authorization is requireRole's; a mutation's
+// signature is requireSignature's (see guard).
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// No operators: development mode (Start refuses it unless --insecure).
@@ -283,19 +275,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// Mutating requests (deploy, rollback, service restart) must be
-		// HMAC-signed to bind possession of the bearer token to a specific
-		// request (method+path+timestamp), defeating token replay across
-		// endpoints. GET endpoints remain bearer-token only.
-		if r.Method != http.MethodGet {
-			if err := s.verifyRequestSignature(r); err != nil {
-				s.auditAuthFailure(r, fmt.Sprintf("invalid request signature: %v", err))
-				s.fail(w, r, http.StatusUnauthorized, "unauthorized", "invalid request signature")
-				return
-			}
-		}
-
-		next(w, withCaller(r, identity{Name: op.Name, Role: op.Role}))
+		next(w, withCaller(r, identity{Name: op.Name, Role: op.Role, signingKey: op.SigningKey}))
 	}
 }
 
@@ -308,7 +288,7 @@ const maxRequestTimestampSkew = 300
 //
 //	<METHOD>\n<path>\n<unix-timestamp>\n<nonce>\n<hex(sha256(body))>
 //
-// with the shared HMAC secret and sends:
+// with the calling operator's own signing key (key; issue #134) and sends:
 //
 //	X-Request-Timestamp: <unix-timestamp>
 //	X-Request-Nonce:     <unique per request>
@@ -320,9 +300,9 @@ const maxRequestTimestampSkew = 300
 //
 // The Bearer token authorizes the caller's identity; the signature binds
 // that identity to this specific request, preventing cross-endpoint replay.
-func (s *Server) verifyRequestSignature(r *http.Request) error {
-	if s.hmacSecret == "" {
-		return fmt.Errorf("server has no HMAC secret configured")
+func (s *Server) verifyRequestSignature(r *http.Request, key string) error {
+	if key == "" {
+		return fmt.Errorf("the operator has no signing key")
 	}
 
 	ts := r.Header.Get("X-Request-Timestamp")
@@ -356,7 +336,7 @@ func (s *Server) verifyRequestSignature(r *http.Request) error {
 	bodyHash := sha256.Sum256(body)
 
 	canonical := fmt.Sprintf("%s\n%s\n%s\n%s\n%s", r.Method, r.URL.Path, ts, nonce, hex.EncodeToString(bodyHash[:]))
-	mac := hmac.New(sha256.New, []byte(s.hmacSecret))
+	mac := hmac.New(sha256.New, []byte(key))
 	_, _ = mac.Write([]byte(canonical))
 	expected := hex.EncodeToString(mac.Sum(nil))
 

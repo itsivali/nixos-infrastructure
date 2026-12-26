@@ -616,47 +616,47 @@ func signRequest(t *testing.T, req *http.Request, secret string) {
 var testNonceSeq atomic.Int64
 
 func TestVerifyRequestSignature_TamperedBody(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/rollbacks", bytes.NewReader([]byte(`{"generation":5}`)))
 	signRequest(t, req, testHMACSecret)
 	// Same signed headers, different body.
 	req.Body = io.NopCloser(bytes.NewReader([]byte(`{"generation":1}`)))
-	if err := s.verifyRequestSignature(req); err == nil {
+	if err := s.verifyRequestSignature(req, testHMACSecret); err == nil {
 		t.Fatal("a request whose body changed after signing was accepted")
 	}
 }
 
 func TestVerifyRequestSignature_ReplayRejected(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	first := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader([]byte("{}")))
 	signRequest(t, first, testHMACSecret)
 	replay := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader([]byte("{}")))
 	for _, h := range []string{"X-Request-Timestamp", "X-Request-Nonce", "X-Request-Signature"} {
 		replay.Header.Set(h, first.Header.Get(h))
 	}
-	if err := s.verifyRequestSignature(first); err != nil {
+	if err := s.verifyRequestSignature(first, testHMACSecret); err != nil {
 		t.Fatalf("first request rejected: %v", err)
 	}
-	if err := s.verifyRequestSignature(replay); err == nil {
+	if err := s.verifyRequestSignature(replay, testHMACSecret); err == nil {
 		t.Fatal("an identical replay of a signed request was accepted")
 	}
 }
 
 func TestVerifyRequestSignature_MissingNonce(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", nil)
 	signRequest(t, req, testHMACSecret)
 	req.Header.Del("X-Request-Nonce")
-	if err := s.verifyRequestSignature(req); err == nil {
+	if err := s.verifyRequestSignature(req, testHMACSecret); err == nil {
 		t.Fatal("a request without a nonce was accepted")
 	}
 }
 
 func TestVerifyRequestSignature_BodyStillReadable(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader([]byte(`{"actor":"x"}`)))
 	signRequest(t, req, testHMACSecret)
-	if err := s.verifyRequestSignature(req); err != nil {
+	if err := s.verifyRequestSignature(req, testHMACSecret); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := io.ReadAll(req.Body)
@@ -685,25 +685,25 @@ func TestRateLimit_IgnoresForwardedFor(t *testing.T) {
 }
 
 func TestVerifyRequestSignature_Valid(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", nil)
 	signRequest(t, req, testHMACSecret)
 
-	if err := s.verifyRequestSignature(req); err != nil {
+	if err := s.verifyRequestSignature(req, testHMACSecret); err != nil {
 		t.Fatalf("expected valid signature to pass, got: %v", err)
 	}
 }
 
 func TestVerifyRequestSignature_MissingHeaders(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", nil)
-	if err := s.verifyRequestSignature(req); err == nil {
+	if err := s.verifyRequestSignature(req, testHMACSecret); err == nil {
 		t.Fatal("expected error for missing signature headers")
 	}
 }
 
 func TestVerifyRequestSignature_TamperedBodyPath(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	// Signature computed for a different path than the one requested.
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", nil)
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
@@ -713,13 +713,13 @@ func TestVerifyRequestSignature_TamperedBodyPath(t *testing.T) {
 	_, _ = mac.Write([]byte(canonical))
 	req.Header.Set("X-Request-Signature", hex.EncodeToString(mac.Sum(nil)))
 
-	if err := s.verifyRequestSignature(req); err == nil {
+	if err := s.verifyRequestSignature(req, testHMACSecret); err == nil {
 		t.Fatal("expected error for signature bound to different path")
 	}
 }
 
 func TestVerifyRequestSignature_StaleTimestamp(t *testing.T) {
-	s := &Server{hmacSecret: testHMACSecret}
+	s := &Server{}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", nil)
 	stale := strconv.FormatInt(time.Now().Unix()-10000, 10)
 	req.Header.Set("X-Request-Timestamp", stale)
@@ -728,24 +728,23 @@ func TestVerifyRequestSignature_StaleTimestamp(t *testing.T) {
 	_, _ = mac.Write([]byte(canonical))
 	req.Header.Set("X-Request-Signature", hex.EncodeToString(mac.Sum(nil)))
 
-	if err := s.verifyRequestSignature(req); err == nil {
+	if err := s.verifyRequestSignature(req, testHMACSecret); err == nil {
 		t.Fatal("expected error for stale timestamp outside skew window")
 	}
 }
 
 func TestVerifyRequestSignature_NoHMACConfigured(t *testing.T) {
-	s := &Server{hmacSecret: ""}
+	s := &Server{}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", nil)
 	signRequest(t, req, testHMACSecret)
-	if err := s.verifyRequestSignature(req); err == nil {
+	if err := s.verifyRequestSignature(req, ""); err == nil {
 		t.Fatal("expected error when server has no HMAC secret configured")
 	}
 }
 
 func TestRequireAuth_RequiresSignatureOnMutatingEndpoint(t *testing.T) {
 	s := &Server{
-		operators:  []Operator{{Name: "test", Role: RoleAdmin, Token: "test-token"}},
-		hmacSecret: testHMACSecret,
+		operators:  []Operator{{Name: "test", Role: RoleAdmin, Token: "test-token", SigningKey: testHMACSecret}},
 		deployment: &mockDeploymentService{},
 	}
 	jm, err := jobs.New(t.TempDir())
@@ -755,7 +754,9 @@ func TestRequireAuth_RequiresSignatureOnMutatingEndpoint(t *testing.T) {
 	s.jobs = jm
 	t.Cleanup(jm.Wait)
 
-	handler := s.requireAuth(s.v1DeployCreate)
+	// The route's full chain: authenticate, authorize, verify the caller's
+	// own signature (issue #134).
+	handler := s.guard(RoleAdmin, http.MethodPost, s.v1DeployCreate)
 
 	// Missing signature on POST → 401
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", bytes.NewReader([]byte("{}")))
@@ -781,8 +782,7 @@ func TestRequireAuth_RequiresSignatureOnMutatingEndpoint(t *testing.T) {
 
 func TestRequireAuth_GETDoesNotNeedSignature(t *testing.T) {
 	s := &Server{
-		operators:  []Operator{{Name: "test", Role: RoleAdmin, Token: "test-token"}},
-		hmacSecret: testHMACSecret,
+		operators:  []Operator{{Name: "test", Role: RoleAdmin, Token: "test-token", SigningKey: testHMACSecret}},
 		deployment: &mockDeploymentService{},
 	}
 

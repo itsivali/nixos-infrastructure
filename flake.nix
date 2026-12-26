@@ -466,6 +466,27 @@
                 touch $out
               '';
 
+        # Boot menu (issue #133): the theme GRUB actually loads (theme.txt at
+        # the directory root, 8-bit RGB/RGBA images, fonts whose pf2 names
+        # match theme.txt; the previous theme was never loaded), at the
+        # panel's native mode, with Memtest86+ and power entries.
+        grub-theme =
+          let
+            g = nixosConfigurations.prague.config.boot.loader.grub;
+            failures =
+              lib.optional (!(lib.hasPrefix "1366x768" g.gfxmodeBios)) "gfxmodeBios does not start with the panel's 1366x768"
+              ++ lib.optional (g.gfxpayloadBios != "keep") "the graphics mode is not kept for the kernel"
+              ++ lib.optional (!g.memtest86.enable) "no Memtest86+ entry"
+              ++ lib.optional (!(lib.hasInfix "reboot" g.extraEntries && lib.hasInfix "halt" g.extraEntries)) "no Reboot / Power off entries";
+          in
+          if failures != [ ] then
+            throw "grub-theme: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "grub-theme" { nativeBuildInputs = [ pkgs.bash pkgs.file pkgs.gnused pkgs.gnugrep pkgs.coreutils ]; } ''
+              bash ${./tests/grub-theme.sh} ${g.theme} 1366x768
+              touch $out
+            '';
+
         # The zsh prompt (home/shell/core/prompt.nix, issue #110): rendered
         # from the exact starship.toml Home Manager installs. Its colours
         # come from theme/mokka only: the palette must equal the Mokka

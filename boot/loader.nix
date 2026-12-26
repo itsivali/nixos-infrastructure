@@ -22,84 +22,15 @@
 { config, lib, pkgs, ... }:
 
 let
-  # NixOS snowflake logo (white variant for dark backgrounds)
-  # from the official nixos-artwork repository.
-  nixos-logo = pkgs.fetchurl {
-    url = "https://raw.githubusercontent.com/NixOS/nixos-artwork/master/logo/nixos-white.png";
-    sha256 = "1ljs8ppl7qrnvfczvb0gwk29rlnjys448nj7prl0nkv6kbz3zdnr";
+  # Mokka boot menu (issue #133): wallpaper, panel, fonts, 9-slice
+  # selection; see boot/_grub-theme.nix. The previous theme was never
+  # loaded: its theme.txt sat in share/grub/themes/nixos/ instead of the
+  # directory's root, which is where NixOS points GRUB.
+  grubTheme = import ./_grub-theme.nix {
+    inherit pkgs;
+    mokka = import ../theme/mokka/colors.nix;
+    hostName = config.networking.hostName;
   };
-
-  # GRUB theme with NixOS snowflake branding
-  grubTheme = pkgs.runCommand "grub-theme-nixos" { } ''
-    mkdir -p $out/share/grub/themes/nixos
-
-    # Copy the NixOS logo as background
-    cp ${nixos-logo} $out/share/grub/themes/nixos/background.png
-
-    # Create theme configuration
-    cat > $out/share/grub/themes/nixos/theme.txt << 'THEME_EOF'
-    # GRUB theme for NixOS — Snowflake edition
-
-    # Global settings
-    title-text: ""
-    title-color: "#ffffff"
-    title-font: "DejaVu Sans Mono Bold 20"
-
-    # Desktop wallpaper (NixOS snowflake on dark background)
-    desktop-image: "background.png"
-    desktop-color: "#1a1b26"
-
-    # Terminal appearance
-    terminal-font: "DejaVu Sans Mono 14"
-    terminal-color: "#c0caf5"
-
-    # Boot menu box
-    + boot_menu {
-      left = 30%
-      top = 40%
-      width = 40%
-      height = 50%
-      item_color = "#c0caf5"
-      selected_item_color = "#7aa2f7"
-      item_height = 36
-      item_padding = 8
-      item_spacing = 4
-      selected_item_pixmap_style = "select_*.png"
-    }
-
-    # Progress bar
-    + progress_bar {
-      left = 35%
-      top = 92%
-      width = 30%
-      height = 18
-      bg_color = "#24283b"
-      fg_color = "#7aa2f7"
-      border_color = "#3b4261"
-      border_width = 1
-      bar_color = "#7aa2f7"
-      bar_height = 12
-      text_color = "#c0caf5"
-      text = "@TIMEOUT@"
-    }
-
-    # NixOS title label
-    + label {
-      top = 2%
-      left = 30%
-      width = 40%
-      align = "center"
-      text = "NixOS"
-      color = "#7aa2f7"
-      font = "DejaVu Sans Mono Bold 28"
-    }
-    THEME_EOF
-
-    # Create selection highlight images (blue tinted rectangles)
-    for size in normal wide; do
-      ${pkgs.coreutils}/bin/touch $out/share/grub/themes/nixos/select_''${size}.png
-    done
-  '';
   cfg = config.ivali.boot.loader;
   isEfi = cfg.mode == "efi";
 in
@@ -142,12 +73,25 @@ in
           efiSupport = isEfi;
           configurationLimit = 20;
           theme = grubTheme;
-          extraConfig = ''
-            # Enable splash screen with NixOS logo
-            set gfxmode=auto
-            insmod all_video
-            insmod gfxterm
-            terminal_output gfxterm
+          # The panel's native resolution, else whatever the firmware offers;
+          # keep it for the kernel console instead of flashing to text.
+          gfxmodeBios = lib.mkDefault "1366x768,auto";
+          gfxmodeEfi = lib.mkDefault "1366x768,auto";
+          gfxpayloadBios = lib.mkDefault "keep";
+          gfxpayloadEfi = lib.mkDefault "keep";
+          # A legible console for the `c` command line and `e` editor.
+          font = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono.ttf";
+          fontSize = 16;
+
+          # Memory test, and power entries so the menu is useful on its own.
+          memtest86.enable = !isEfi;
+          extraEntries = ''
+            menuentry "Reboot" --class restart {
+              reboot
+            }
+            menuentry "Power off" --class shutdown {
+              halt
+            }
           '';
         };
 

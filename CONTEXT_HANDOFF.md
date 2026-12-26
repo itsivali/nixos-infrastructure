@@ -18,9 +18,24 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #138): the phone's Syncthing ID was stale
+## In progress — this branch (issue #139): LocalSend starts at login
 
-`bugfix/syncthing-the-phones-device-id-is-stale-gpr4lqe-th`
+`feature/localsend-starts-at-login-hidden-in-the-tray`
+
+- Operator request 2026-12-26. Home Manager user service `localsend`
+  (home/desktop): `localsend_app --hidden` (the tray, no window), wanted by
+  and PartOf graphical-session.target, Restart=on-failure; only when the
+  host enables programs.localsend (read through osConfig).
+- Check `localsend`: the unit exists, starts with and stops with the
+  session, runs the installed package, `--hidden` (RED: no unit; the
+  `--hidden` assertion mutation-tested; GREEN).
+- Trial in the live session (transient user unit, stopped after 8 s):
+  active, 53317 tcp+udp listening, tray icon, no window; a startup
+  warning from its TrayHelper (LateInitializationError) did not stop it.
+- After deploy: `systemctl --user status localsend` active after the
+  next login (Home Manager starts it on activation too).
+
+## Issue #138 (!157, merged and deployed 2026-12-26): the phone's Syncthing ID was stale
 
 - The operator read the phone's own ID in Möbius (2026-12-26):
   Q6RUTZA-36MLPVI-72K5U23-EVG74E6-4HO6W6U-VDZZTF6-ETZ7UXQ-F57ZYA2. Prague
@@ -592,8 +607,8 @@ tailscale0; API up with ivali's own signing key, unsigned POST 401;
 desired.json written and `ivali drift` reports desired = deployed. GRUB
 theme shows at the next reboot (untested on hardware).
 
-After #138 deploys: Syncthing connects to the phone on home Wi-Fi
-(Möbius open in the foreground). Then, each its own MR: drift's hardcoded critical-service list
+Syncthing: the phone (Q6RUTZA…) connects on home Wi-Fi since #138; it had
+not yet sent its folder list (remoteState notSharing) on 2026-12-26 21:00. Then, each its own MR: drift's hardcoded critical-service list
 names grafana-server (not on prague), so overall_drift is always true;
 deployment-health.sh cannot write /var/lib/deployment-health/
 last-results.json (root-owned, the reconciler runs as ivali); an ix-based

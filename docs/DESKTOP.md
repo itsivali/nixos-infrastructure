@@ -43,6 +43,7 @@ duplicates rows.
 | Theme tokens | Mokka (Catppuccin Mocha, Mauve) | `theme/mokka/colors.nix` |
 | GTK / Qt / cursor / icons | Adwaita dark + Mauve accent | `home/theming.nix` |
 | Terminal / files / editor / images / PDF | foot / Nautilus / Text Editor / Eog / Evince | `home/desktop` |
+| Nearby file transfer | LocalSend, started at login hidden in the tray (`localsend` user service, #139); app and ports 53317 on Wi-Fi and tailscale0 | `home/desktop`, `hosts/prague.nix` |
 
 Home Manager's `wayland.windowManager.hyprland` module is not used, because
 its systemd integration would compete with UWSM.

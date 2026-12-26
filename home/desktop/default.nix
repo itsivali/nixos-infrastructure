@@ -11,7 +11,9 @@
 #
 # Ownership
 # ---------
-# home.packages (desktop apps), programs.foot, xdg.desktopEntries."ms365-*"
+# home.packages (desktop apps), programs.foot, xdg.desktopEntries."ms365-*",
+# systemd.user.services.localsend (LocalSend at login; the app and its
+# firewall ports are the host's programs.localsend)
 #
 # Does NOT Own
 # ------------
@@ -20,7 +22,11 @@
 #
 ##############################################################################
 
-{ lib, pkgs, ... }:
+{ lib
+, pkgs
+, osConfig ? { }
+, ...
+}:
 
 let
   mokka = import ../../theme/mokka/colors.nix;
@@ -28,6 +34,8 @@ let
 
   # The web apps used to launch microsoft-edge, which is not installed.
   # Google Chrome is (packages/desktop), so they open as Chrome app windows.
+  localsend = osConfig.programs.localsend or { };
+
   ms365Icon = pkgs.fetchurl {
     url = "https://teams.microsoft.com/favicon/prod/favicon-192x192.png";
     sha256 = "afcb5e1148c1af6438c5ad1a118a7d31e1ff119b70965a0576e766ad828c5f70";
@@ -93,5 +101,21 @@ in
     "ms365-powerpoint" = webApp "PowerPoint" "https://www.office.com/launch/powerpoint";
     "ms365-teams" = webApp "Teams" "https://teams.microsoft.com";
     "ms365-onedrive" = webApp "OneDrive" "https://onedrive.live.com";
+  };
+
+  # LocalSend starts at login, hidden in the tray, so the phone can send to
+  # prague without opening it first (issue #139). It stops with the session.
+  systemd.user.services.localsend = lib.mkIf (localsend.enable or false) {
+    Unit = {
+      Description = "LocalSend (nearby file transfer)";
+      After = [ "graphical-session.target" ];
+      PartOf = [ "graphical-session.target" ];
+    };
+    Service = {
+      ExecStart = "${localsend.package}/bin/localsend_app --hidden";
+      Restart = "on-failure";
+      RestartSec = 10;
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
   };
 }

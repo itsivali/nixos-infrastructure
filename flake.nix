@@ -513,21 +513,26 @@
         # this host's real identity (the fresh install regenerated its keys;
         # the old ID left every folder shared with a device that never
         # connects), the device list is declarative, and the phone is dialled
-        # at its tailnet address (relays and NAT stay off; ports and the GUI
+        # at its MagicDNS name (relays and NAT stay off; ports and the GUI
         # only on tailscale0).
         syncthing =
           let
             c = nixosConfigurations.prague.config;
             st = c.services.syncthing;
             devs = st.settings.devices;
+            phoneAddrs = lib.toList (devs.phone.addresses or [ ]);
             tsIf = c.networking.firewall.interfaces.tailscale0 or { };
             failures =
               lib.optional (devs.prague.id != "KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL")
                 "the prague device is not this host's Syncthing identity"
               ++ lib.optional (!st.overrideDevices) "devices are not declarative (overrideDevices = false keeps stale entries)"
-              ++ lib.optional (!(builtins.elem "tcp://100.123.158.47:22000" (lib.toList (devs.phone.addresses or [ ]))))
-                "the phone is not dialled at its tailnet address"
-              ++ lib.optional (!(builtins.elem "dynamic" (lib.toList (devs.phone.addresses or [ ])))) "the phone lost dynamic discovery"
+              ++ lib.optional (!(builtins.elem "tcp://iphone183.codlet-trench.ts.net:22000" phoneAddrs))
+                "the phone is not dialled at its MagicDNS name"
+              # Issue #136: a re-registered phone got a new tailnet IP (100.123.158.47
+              # → 100.120.252.65) and a pinned IP silently stopped connecting.
+              ++ lib.optional (builtins.any (a: builtins.match ".*://100\\.[0-9.]+:.*" a != null) phoneAddrs)
+                "the phone is dialled at a raw tailnet IP, which changes when the node re-registers"
+              ++ lib.optional (!(builtins.elem "dynamic" phoneAddrs)) "the phone lost dynamic discovery"
               ++ lib.optional st.openDefaultPorts "Syncthing ports are open on every interface"
               ++ lib.optional (st.settings.options.relaysEnabled or true) "relays are enabled"
               ++ lib.optional (!(builtins.elem 22000 (tsIf.allowedTCPPorts or [ ]))) "22000/tcp is not open on tailscale0"

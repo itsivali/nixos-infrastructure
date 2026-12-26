@@ -58,7 +58,8 @@ in
         font = "MesloLGS Nerd Font Mono:size=11";
         pad = "8x8";
       };
-      colors = {
+      # foot >= 1.26: [colors-dark] (1.28 removed [colors]; issue #129).
+      colors-dark = {
         alpha = 0.97;
         background = p.base;
         foreground = p.text;

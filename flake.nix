@@ -466,6 +466,21 @@
                 touch $out
               '';
 
+        # foot validates its own generated config (issue #129): foot 1.28
+        # removed [colors] (now [colors-dark]) and printed "invalid section
+        # name" in every new terminal.
+        foot-config =
+          let
+            ini = nixosConfigurations.prague.config.home-manager.users.ivali.xdg.configFile."foot/foot.ini".source;
+          in
+          pkgs.runCommand "foot-config" { nativeBuildInputs = [ pkgs.foot ]; } ''
+            export XDG_RUNTIME_DIR=$TMPDIR LANG=C.UTF-8 LC_ALL=C.UTF-8
+            if ! msg=$(foot --check-config -c ${ini} 2>&1) || [ -n "$msg" ]; then
+              echo "foot rejects or warns about its config:"; echo "$msg"; exit 1
+            fi
+            touch $out
+          '';
+
         # The zsh prompt (home/shell/core/prompt.nix, issue #110): rendered
         # from the exact starship.toml Home Manager installs. Its colours
         # come from theme/mokka only: the palette must equal the Mokka

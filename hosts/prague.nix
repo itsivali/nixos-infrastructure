@@ -228,17 +228,38 @@
       };
     };
 
-    # Restrict Syncthing ingress to the Tailscale interface.
-    # Keep openDefaultPorts disabled above.
+    # Tailnet ingress: Syncthing (sync and GUI; openDefaultPorts stays
+    # disabled above) and LocalSend (transfers and discovery, #132).
     networking.firewall.interfaces.tailscale0 = {
       allowedTCPPorts = [
         22000
         8384
+        53317
       ];
 
       allowedUDPPorts = [
         22000
+        53317
       ];
+    };
+
+    ##########################################################################
+    # LOCALSEND (issue #132)
+    ##########################################################################
+
+    # Nearby file transfer (phone <-> prague). Discovery is UDP multicast on
+    # the local network; transfers are HTTPS on 53317 and LocalSend asks
+    # before accepting. Open only on Wi-Fi and the tailnet (send to prague
+    # by its tailnet address), not on every interface.
+    programs.localsend = {
+      enable = true;
+      openFirewall = false;
+    };
+
+    # (53317 on tailscale0 is in the tailnet ingress block below.)
+    networking.firewall.interfaces.wlp2s0 = {
+      allowedTCPPorts = [ 53317 ];
+      allowedUDPPorts = [ 53317 ];
     };
 
     ##########################################################################

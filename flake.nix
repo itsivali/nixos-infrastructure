@@ -466,6 +466,26 @@
                 touch $out
               '';
 
+        # LocalSend (issue #132): installed through its NixOS module, port
+        # 53317 (tcp: transfers, udp: multicast discovery) open only on the
+        # Wi-Fi interface and tailscale0, never on every interface.
+        localsend =
+          let
+            c = nixosConfigurations.prague.config;
+            fw = c.networking.firewall;
+            on = i: proto: builtins.elem 53317 ((fw.interfaces.${i} or { }).${proto} or [ ]);
+            failures =
+              lib.optional (!(c.programs.localsend.enable or false)) "LocalSend is not enabled"
+              ++ lib.optional (c.programs.localsend.openFirewall or false) "LocalSend opens 53317 on every interface"
+              ++ lib.optional (builtins.elem 53317 fw.allowedTCPPorts || builtins.elem 53317 fw.allowedUDPPorts) "53317 is open on every interface"
+              ++ lib.concatMap (i: lib.optional (!(on i "allowedTCPPorts" && on i "allowedUDPPorts")) "53317 tcp+udp not open on ${i}")
+                [ "wlp2s0" "tailscale0" ];
+          in
+          if failures != [ ] then
+            throw "localsend: ${builtins.concatStringsSep "; " failures}"
+          else
+            pkgs.runCommand "localsend" { } "touch $out";
+
         # The zsh prompt (home/shell/core/prompt.nix, issue #110): rendered
         # from the exact starship.toml Home Manager installs. Its colours
         # come from theme/mokka only: the palette must equal the Mokka

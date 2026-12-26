@@ -173,7 +173,7 @@ func (d *deploymentService) Status(ctx context.Context) (*DeploymentRecord, erro
 		// No deployment record — construct from current state
 		return &DeploymentRecord{
 			Generation: d.getCurrentGeneration(ctx),
-			CommitSHA:  d.getCurrentCommit(ctx),
+			CommitSHA:  deployedCommit(d.stateDir),
 			State:      StateComplete,
 			Status:     "no deployment record",
 			Timestamp:  time.Now(),
@@ -254,14 +254,6 @@ func (d *deploymentService) auditDeployment(ctx context.Context, record *Deploym
 
 func (d *deploymentService) getCurrentGeneration(ctx context.Context) int {
 	return nixutil.CurrentGeneration()
-}
-
-func (d *deploymentService) getCurrentCommit(ctx context.Context) string {
-	out, err := exec.CommandContext(ctx, "git", "-C", d.repoDir, "rev-parse", "HEAD").CombinedOutput()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }
 
 func cleanHistory(dir string, maxEntries int) {

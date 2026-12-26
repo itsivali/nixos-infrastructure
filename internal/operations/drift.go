@@ -14,16 +14,13 @@ import (
 
 // driftService implements DriftService.
 type driftService struct {
-	repoDir  string
 	stateDir string
 }
 
-// NewDriftService creates a drift detection service.
-func NewDriftService(repoDir string) *driftService {
-	return &driftService{
-		repoDir:  repoDir,
-		stateDir: "/var/lib/deployment",
-	}
+// NewDriftService creates a drift detection service reading the deployment
+// domain's published state in /var/lib/deployment.
+func NewDriftService() *driftService {
+	return &driftService{stateDir: "/var/lib/deployment"}
 }
 
 func (d *driftService) Detect(ctx context.Context) (*DriftReport, error) {
@@ -31,11 +28,10 @@ func (d *driftService) Detect(ctx context.Context) (*DriftReport, error) {
 		Timestamp: time.Now(),
 	}
 
-	// Get desired commit (Git remote HEAD)
-	report.GitDesiredCommit = d.getRemoteHead(ctx)
-
-	// Get deployed commit from deployment provenance (not just git HEAD)
-	report.GitDeployedCommit = d.getDeployedCommitFromProvenance(ctx)
+	// Desired and deployed commits as the deployment domain publishes them
+	// (issue #135): no git, no repository.
+	report.GitDesiredCommit = desiredCommit(d.stateDir)
+	report.GitDeployedCommit = deployedCommit(d.stateDir)
 
 	// Check git drift
 	report.GitDrift = report.GitDesiredCommit != report.GitDeployedCommit &&
@@ -60,54 +56,6 @@ func (d *driftService) Detect(ctx context.Context) (*DriftReport, error) {
 	report.OverallDrift = report.GitDrift || report.GenDrift || report.ServicesDrift
 
 	return report, nil
-}
-
-func (d *driftService) getRemoteHead(ctx context.Context) string {
-	// Fetch and get remote HEAD
-	_ = exec.CommandContext(ctx, "git", "-C", d.repoDir, "fetch", "--quiet", "origin").Run()
-	out, err := exec.CommandContext(ctx, "git", "-C", d.repoDir, "rev-parse", "origin/main").CombinedOutput()
-	if err != nil {
-		// Fallback to local HEAD
-		out, err = exec.CommandContext(ctx, "git", "-C", d.repoDir, "rev-parse", "HEAD").CombinedOutput()
-		if err != nil {
-			return ""
-		}
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// getDeployedCommitFromProvenance reads the deployed commit from deployment provenance record
-func (d *driftService) getDeployedCommitFromProvenance(ctx context.Context) string {
-	statePath := filepath.Join(d.stateDir, "last-deploy.json")
-	data, err := os.ReadFile(statePath)
-	if err != nil {
-		// No provenance record, fallback to git HEAD
-		return d.getDeployedCommitFallback(ctx)
-	}
-
-	var record DeploymentRecord
-	if err := json.Unmarshal(data, &record); err != nil {
-		return d.getDeployedCommitFallback(ctx)
-	}
-
-	// Use ResolvedSHA if available, otherwise CommitSHA
-	if record.ResolvedSHA != "" {
-		return record.ResolvedSHA
-	}
-	if record.CommitSHA != "" {
-		return record.CommitSHA
-	}
-
-	return d.getDeployedCommitFallback(ctx)
-}
-
-func (d *driftService) getDeployedCommitFallback(ctx context.Context) string {
-	// Fallback: get current HEAD of the repo
-	out, err := exec.CommandContext(ctx, "git", "-C", d.repoDir, "rev-parse", "HEAD").CombinedOutput()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }
 
 // getExpectedGenerationFromProvenance reads the expected generation from deployment provenance

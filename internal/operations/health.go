@@ -15,7 +15,7 @@ import (
 
 // healthService implements HealthService.
 type healthService struct {
-	repoDir string
+	stateDir string // /var/lib/deployment: the deployment domain's records
 
 	// run executes a command and returns its combined output; lookupHost
 	// resolves a name. Both are replaced in tests.
@@ -24,9 +24,9 @@ type healthService struct {
 }
 
 // NewHealthService creates a health service.
-func NewHealthService(repoDir string) *healthService {
+func NewHealthService() *healthService {
 	return &healthService{
-		repoDir: repoDir,
+		stateDir: "/var/lib/deployment",
 		run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			// #nosec G204 -- callers pass fixed command names and arguments.
 			return exec.CommandContext(ctx, name, args...).CombinedOutput()
@@ -224,12 +224,13 @@ func (h *healthService) getCurrentGeneration(ctx context.Context) int {
 	return nixutil.CurrentGeneration()
 }
 
+// getCurrentCommit is the deployed commit (issue #135), shortened to 12.
 func (h *healthService) getCurrentCommit(ctx context.Context) string {
-	out, err := h.run(ctx, "git", "-C", h.repoDir, "rev-parse", "--short", "HEAD")
-	if err != nil {
-		return ""
+	c := deployedCommit(h.stateDir)
+	if len(c) > 12 {
+		c = c[:12]
 	}
-	return strings.TrimSpace(string(out))
+	return c
 }
 
 // serviceComponent reports a unit's health and whether it belongs in the

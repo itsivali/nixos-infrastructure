@@ -481,6 +481,34 @@
             touch $out
           '';
 
+        # prague never sleeps (issue #130, operator decision 2026-12-26): it
+        # is the GitOps host and CI runner. Every sleep state is disallowed
+        # in sleep.conf, so no idle timer or app can suspend it (the
+        # Caelestia shell's idle suspend is refused; its lock and screen-off
+        # still run), and logind ignores the lid and the suspend key.
+        keep-awake =
+          let
+            c = nixosConfigurations.prague.config;
+            sleepConf = c.environment.etc."systemd/sleep.conf".text or "";
+            logindConf = c.environment.etc."systemd/logind.conf".text or "";
+            want = lines: text: builtins.filter (l: !(lib.hasInfix l text)) lines;
+            missing =
+              want [ "AllowSuspend=no" "AllowHibernation=no" "AllowSuspendThenHibernate=no" "AllowHybridSleep=no" ] sleepConf
+              ++ want [
+                "HandleLidSwitch=ignore"
+                "HandleLidSwitchExternalPower=ignore"
+                "HandleLidSwitchDocked=ignore"
+                "HandleSuspendKey=ignore"
+                "HandleHibernateKey=ignore"
+                "IdleAction=ignore"
+              ]
+                logindConf;
+          in
+          if missing != [ ] then
+            throw "keep-awake: missing ${builtins.concatStringsSep ", " missing}"
+          else
+            pkgs.runCommand "keep-awake" { } "touch $out";
+
         # The zsh prompt (home/shell/core/prompt.nix, issue #110): rendered
         # from the exact starship.toml Home Manager installs. Its colours
         # come from theme/mokka only: the palette must equal the Mokka

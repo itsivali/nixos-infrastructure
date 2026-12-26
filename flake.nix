@@ -528,6 +528,9 @@
             failures =
               lib.optional (devs.prague.id != "KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL")
                 "the prague device is not this host's Syncthing identity"
+              # Issue #138: the phone's identity, read from Möbius on 2026-12-26.
+              ++ lib.optional (devs.phone.id != "Q6RUTZA-36MLPVI-72K5U23-EVG74E6-4HO6W6U-VDZZTF6-ETZ7UXQ-F57ZYA2")
+                "the phone device is not the phone's Syncthing identity"
               ++ lib.optional (!st.overrideDevices) "devices are not declarative (overrideDevices = false keeps stale entries)"
               ++ lib.optional (!(builtins.elem "tcp://iphone183.codlet-trench.ts.net:22000" phoneAddrs))
                 "the phone is not dialled at its MagicDNS name"

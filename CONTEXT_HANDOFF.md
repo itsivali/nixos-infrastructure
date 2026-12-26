@@ -18,10 +18,20 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #137): Syncthing over home Wi-Fi
+## In progress — this branch (issue #138): the phone's Syncthing ID was stale
 
-`feature/syncthing-over-home-wi-fi-22000-and-local-discover` (stacked on
-!155's branch; merge !155 first)
+`bugfix/syncthing-the-phones-device-id-is-stale-gpr4lqe-th`
+
+- The operator read the phone's own ID in Möbius (2026-12-26):
+  Q6RUTZA-36MLPVI-72K5U23-EVG74E6-4HO6W6U-VDZZTF6-ETZ7UXQ-F57ZYA2. Prague
+  declared GPR4LQE… (ef975c0), so it could never accept the phone, on any
+  network. The `phone` device's id is now Q6RUTZA…; the folders refer to
+  it by name, so sharing is unchanged.
+- Check `syncthing`: asserts the phone's ID (RED, GREEN).
+- After deploy: with Möbius open on home Wi-Fi, prague shows the phone
+  connected (GET /rest/system/connections).
+
+## Issue #137 (!156, merged and deployed 2026-12-26): Syncthing over home Wi-Fi
 
 - Operator decision 2026-12-26: the phone syncs on home Wi-Fi with
   Tailscale off. wlp2s0 opens 22000/tcp (sync), 22000/udp (QUIC) and
@@ -32,8 +42,7 @@ goes in sequential MRs through `ivali flow`.
   tailscale0-only). The phone dialling prague over the tailnet also never
   reached Syncthing (no connection, no pending device); not yet explained:
   the tailnet ACL is unreadable without root, refused connections are not
-  logged. Ask the operator to confirm the phone's ID in Möbius is GPR4LQE…
-  (the newest in history, ef975c0; an older plan had BMSAYQK…).
+  logged. The phone's real ID turned out to be Q6RUTZA… (#138).
 - Check `syncthing`: the three ports on wlp2s0, never 8384 there, local
   discovery not disabled (RED: three failures; GREEN).
 
@@ -583,7 +592,7 @@ tailscale0; API up with ivali's own signing key, unsigned POST 401;
 desired.json written and `ivali drift` reports desired = deployed. GRUB
 theme shows at the next reboot (untested on hardware).
 
-After !155 and #137 deploy: Syncthing connects to the phone on home Wi-Fi
+After #138 deploys: Syncthing connects to the phone on home Wi-Fi
 (Möbius open in the foreground). Then, each its own MR: drift's hardcoded critical-service list
 names grafana-server (not on prague), so overall_drift is always true;
 deployment-health.sh cannot write /var/lib/deployment-health/

@@ -159,7 +159,9 @@
           # node re-registers (issue #136). Dynamic covers home Wi-Fi via
           # local discovery (issue #137).
           phone = {
-            id = "GPR4LQE-Y2ZKYZQ-FE32FUC-IW2ZAF2-XM3F6MH-YZIKRZP-AIAWACX-TPZ5CA6";
+            # Its identity as Möbius shows it (2026-12-26, issue #138); the
+            # old GPR4LQE… no longer matched the phone.
+            id = "Q6RUTZA-36MLPVI-72K5U23-EVG74E6-4HO6W6U-VDZZTF6-ETZ7UXQ-F57ZYA2";
             addresses = [
               "tcp://iphone183.codlet-trench.ts.net:22000"
               "quic://iphone183.codlet-trench.ts.net:22000"

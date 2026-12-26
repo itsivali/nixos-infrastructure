@@ -18,9 +18,26 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #139): LocalSend starts at login
+## In progress — this branch (issue #140): the GitHub mirror stalled on a fake token
 
-`feature/localsend-starts-at-login-hidden-in-the-tray`
+`security/test-fixtures-never-contain-a-token-shaped-literal`
+
+- GitLab is canonical; GitHub (public, github.com/itsivali/
+  nixos-infrastructure) is only a push mirror (GitLab remote mirror
+  4081380). It last succeeded 2026-12-24 11:59; every update since failed
+  ("RST_STREAM"). Cause, confirmed by one direct push of gitlab/main
+  (fast-forward, operator-approved): GH013 push protection, "GitLab Access
+  Token" at tests/gitops-remote.sh:36 in 801e002 (#120), a fake
+  `glpat-` + 20-character fixture. No other commit matched.
+- Operator decision 2026-12-26: allow that one secret on GitHub ("used in
+  tests") through the unblock URL; push protection stays on. Then retry the
+  mirror (GitLab: Settings → Repository → Mirroring, or the API).
+- This branch: the fixture is built at runtime; check `no-token-literals`
+  fails on any GitLab/GitHub token-shaped literal in the tree, printing
+  file names only (RED: tests/gitops-remote.sh; GREEN). Other glpat
+  fixtures are not 20 characters long and were never blocked.
+
+## Issue #139 (!158, merged 2026-12-26): LocalSend starts at login
 
 - Operator request 2026-12-26. Home Manager user service `localsend`
   (home/desktop): `localsend_app --hidden` (the tray, no window), wanted by

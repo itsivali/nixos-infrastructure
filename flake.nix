@@ -513,8 +513,10 @@
         # this host's real identity (the fresh install regenerated its keys;
         # the old ID left every folder shared with a device that never
         # connects), the device list is declarative, and the phone is dialled
-        # at its MagicDNS name (relays and NAT stay off; ports and the GUI
-        # only on tailscale0).
+        # at its MagicDNS name (relays and NAT stay off; the GUI only on
+        # tailscale0). Issue #137: sync also works on home Wi-Fi with
+        # Tailscale off, so the sync and local-discovery ports are open on
+        # wlp2s0 too (never the GUI).
         syncthing =
           let
             c = nixosConfigurations.prague.config;
@@ -522,6 +524,7 @@
             devs = st.settings.devices;
             phoneAddrs = lib.toList (devs.phone.addresses or [ ]);
             tsIf = c.networking.firewall.interfaces.tailscale0 or { };
+            wifiIf = c.networking.firewall.interfaces.wlp2s0 or { };
             failures =
               lib.optional (devs.prague.id != "KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL")
                 "the prague device is not this host's Syncthing identity"
@@ -536,7 +539,12 @@
               ++ lib.optional st.openDefaultPorts "Syncthing ports are open on every interface"
               ++ lib.optional (st.settings.options.relaysEnabled or true) "relays are enabled"
               ++ lib.optional (!(builtins.elem 22000 (tsIf.allowedTCPPorts or [ ]))) "22000/tcp is not open on tailscale0"
-              ++ lib.optional (builtins.elem 8384 c.networking.firewall.allowedTCPPorts) "the GUI port is open on every interface";
+              ++ lib.optional (builtins.elem 8384 c.networking.firewall.allowedTCPPorts) "the GUI port is open on every interface"
+              ++ lib.optional (!(builtins.elem 22000 (wifiIf.allowedTCPPorts or [ ]))) "22000/tcp is not open on Wi-Fi (wlp2s0)"
+              ++ lib.optional (!(builtins.elem 22000 (wifiIf.allowedUDPPorts or [ ]))) "22000/udp (QUIC) is not open on Wi-Fi (wlp2s0)"
+              ++ lib.optional (!(builtins.elem 21027 (wifiIf.allowedUDPPorts or [ ]))) "21027/udp (local discovery) is not open on Wi-Fi (wlp2s0)"
+              ++ lib.optional (builtins.elem 8384 (wifiIf.allowedTCPPorts or [ ])) "the GUI port is open on Wi-Fi"
+              ++ lib.optional ((st.settings.options.localAnnounceEnabled or null) == false) "local discovery is disabled";
           in
           if failures != [ ] then
             throw "syncthing: ${builtins.concatStringsSep "; " failures}"

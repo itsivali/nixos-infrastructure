@@ -562,12 +562,24 @@
             c = nixosConfigurations.prague.config;
             fw = c.networking.firewall;
             on = i: proto: builtins.elem 53317 ((fw.interfaces.${i} or { }).${proto} or [ ]);
+            # Issue #139: it starts at login, hidden in the tray, and stops
+            # with the session.
+            unit = c.home-manager.users.ivali.systemd.user.services.localsend or null;
+            exec = builtins.unsafeDiscardStringContext (toString (unit.Service.ExecStart or ""));
             failures =
               lib.optional (!(c.programs.localsend.enable or false)) "LocalSend is not enabled"
               ++ lib.optional (c.programs.localsend.openFirewall or false) "LocalSend opens 53317 on every interface"
               ++ lib.optional (builtins.elem 53317 fw.allowedTCPPorts || builtins.elem 53317 fw.allowedUDPPorts) "53317 is open on every interface"
               ++ lib.concatMap (i: lib.optional (!(on i "allowedTCPPorts" && on i "allowedUDPPorts")) "53317 tcp+udp not open on ${i}")
-                [ "wlp2s0" "tailscale0" ];
+                [ "wlp2s0" "tailscale0" ]
+              ++ lib.optional (unit == null) "LocalSend does not start at login (no localsend user service)"
+              ++ lib.optional (unit != null && !(builtins.elem "graphical-session.target" (unit.Install.WantedBy or [ ])))
+                "the localsend service is not wanted by graphical-session.target"
+              ++ lib.optional (unit != null && !(builtins.elem "graphical-session.target" (unit.Unit.PartOf or [ ])))
+                "the localsend service does not stop with the session"
+              ++ lib.optional (unit != null && !(lib.hasInfix (builtins.unsafeDiscardStringContext "${c.programs.localsend.package}/bin/localsend_app") exec))
+                "the localsend service does not run the installed LocalSend"
+              ++ lib.optional (unit != null && !(lib.hasInfix "--hidden" exec)) "LocalSend opens a window at login instead of the tray";
           in
           if failures != [ ] then
             throw "localsend: ${builtins.concatStringsSep "; " failures}"

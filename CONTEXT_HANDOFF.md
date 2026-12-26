@@ -18,9 +18,29 @@ goes in sequential MRs through `ivali flow`.
 | !102 | #90 | Prague-only flake: explicit `nixosConfigurations.prague`; Tuscany, TestVM, `hosts/hosts.nix`, the hardware fallback and root auto-discovery removed; new `prague-only` check; new `declared_paths` architecture check (it removed 16 stale manifest entries). |
 | !103 | #91 | Desktop: Hyprland + UWSM, greetd/tuigreet (UWSM session only), pinned Caelestia fork over nixpkgs' plugin, Mokka tokens, GNOME/GDM/GNOME RDP retired; checks `desktop-session`, `hyprland-config`, `greeter-sessions`, `gitops-activation-mode`. See docs/DESKTOP.md. |
 
-## In progress — this branch (issue #134): API MR 6, each operator signs its own mutations
+## In progress — this branch (issue #135): finding 13, the API's repo-derived state
 
-`feature/api-each-operator-signs-mutations-with-their-own-k`
+`bugfix/api-reads-repo-state-from-the-operator-working-cop`
+
+- Was: drift's desired commit = `git fetch` + `rev-parse origin/main` in
+  REPO_DIR (the operator's working copy), deployed = last-deploy.json's
+  commit even when that deploy failed (else working-copy HEAD); health
+  `git_commit` and Status() without a record = working-copy HEAD.
+- Now: the reconciler publishes the branch head it fetched each run
+  (`gitops_write_desired` → /var/lib/deployment/desired.json, atomic,
+  0644). operations/deployed_state.go reads desired.json and the deployed
+  commit = the newest complete or staged deploy (last-deploy.json, else
+  history/). No git runs in drift, health or status; NewDriftService() and
+  NewHealthService() no longer take a repository. StateStaged added.
+  `ivali drift` uses the same service.
+- Tests: deployed_state_test.go (6; behavioural RED on 3: desired empty,
+  failed deploy counted as deployed, health commit from git); check
+  `gitops-desired` (8; RED: no function). Existing reconciler checks
+  unchanged and passing. The old drift tests only test a mock.
+- After deploy: desired.json appears on the reconciler's next run;
+  `ivali drift` and GET /api/v1/drift report it.
+
+## Issue #134 (!147, merged 2026-12-26): API MR 6, each operator signs its own mutations
 
 - Operator decision 2026-12-26: per-operator signing for deploy and
   rollback (and restarts). Each operator/admin has a signing key
@@ -161,7 +181,7 @@ goes in sequential MRs through `ivali flow`.
      `tailscale status --json` shows no CertDomains, and `tailscale serve
      --https=443` needs them. Without it the Serve unit fails (system
      degraded = warn, not a rollback) and the API stays loopback-only.
-- Finding 13 (not fixed; scope): the API's repo-derived data (health
+- Finding 13 (fixed in #135): the API's repo-derived data (health
   `git_commit`, drift) comes from REPO_DIR = the operator's working copy,
   not the deployed GitOps checkout; drift's `git fetch` there fails under
   ProtectHome=read-only. Pointing it at /var/lib/gitops instead would let
@@ -526,13 +546,16 @@ MR 1 contents (merged):
 
 ## Next exact action
 
-Open MRs awaiting merge (2026-12-26): !142 foot [colors-dark], !143 keep
-awake, !144 Syncthing identity, !145 LocalSend, !146 GRUB theme, and this
-one (#134). !144 and !145 both add a check before `shell-prompt` in
-flake.nix: rebase the second. Then: finding 13 (read-only repo state for
-the API), an ix-based AppArmor profile tested under NoNewPrivileges, API
-MR 7 (the embedded GUI). Operator: re-pair the phone in Syncthing with
-prague's new ID KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL.
+!142–!148 merge in order on 2026-12-26 (!143–!148 restacked on main as the
+`*-r` branches: each added a check at the same place in flake.nix). After
+GitOps deploys them, verify: foot starts without an error; sleep.conf and
+logind settings active; Syncthing devices updated; LocalSend 53317 open on
+wlp2s0 and tailscale0 only; GRUB shows the theme on the next reboot;
+/var/lib/deployment/desired.json appears and `ivali drift` reports it;
+signed POSTs still work with ivali's key. Then: an ix-based AppArmor
+profile tested under NoNewPrivileges, API MR 7 (the embedded GUI).
+Operator: re-pair the phone in Syncthing with prague's new ID
+KET74HL-4RCAJTU-GNTQCF6-5RQYAMR-N7WOGL7-LO7IXBM-IWVII4W-PV6OLQL.
 
 ## Relevant documents
 

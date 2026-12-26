@@ -27,7 +27,7 @@ func (f fakeRun) run(_ context.Context, name string, args ...string) ([]byte, er
 }
 
 func healthWith(f fakeRun) *healthService {
-	h := NewHealthService("/nonexistent")
+	h := NewHealthService()
 	h.run = f.run
 	h.lookupHost = func(context.Context, string) ([]string, error) { return []string{"172.65.251.78"}, nil }
 	return h
